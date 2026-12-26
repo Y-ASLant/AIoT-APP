@@ -313,39 +313,44 @@ private fun Modifier.dockGestures(
             val index = (down.position.x / slot).toInt().coerceIn(0, last)
             motion?.down(if (rtl) last - index else index)
             animator?.wake()
+            val slop = viewConfiguration.touchSlop
             var dragging = false
+            var committed: Tab? = null
             try {
                 while (true) {
                     val event = awaitPointerEvent(PointerEventPass.Initial)
                     val change = event.changes.singleOrNull()
                     if (change == null || change.id != down.id || change.isConsumed) break
-                    val dx = abs(change.position.x - down.position.x)
-                    val dy = abs(change.position.y - down.position.y)
-                    val slop = viewConfiguration.touchSlop
-                    if (change.position.y < 0f || change.position.y > size.height) break
-                    if (!dragging && dy > slop && dy >= dx) break
-                    if (!dragging && dx > slop && dx > dy) {
-                        if (motion == null) break
+
+                    // Decide direction only once. After capture the finger can drift above or below the dock.
+                    if (!dragging) {
+                        val dx = abs(change.position.x - down.position.x)
+                        val dy = abs(change.position.y - down.position.y)
+                        if (dy > dx + slop) break
+                        if (dx <= slop || dx < dy) {
+                            if (!change.pressed) {
+                                if (dy > slop) break
+                                return@awaitEachGesture // Let the native selectable handle taps.
+                            }
+                            awaitPointerEvent(PointerEventPass.Final)
+                            if (change.isConsumed) break
+                            continue
+                        }
                         dragging = true
                     }
-                    if (dragging && animator != null) {
-                        change.consume()
-                        val at = change.position.x / slot - .5f
-                        animator.motion.dragTo(if (rtl) last - at else at)
-                        animator.wake()
-                        if (!change.pressed) {
-                            select.value(Tab.entries[animator.motion.target.roundToInt()])
-                            return@awaitEachGesture
-                        }
-                    } else {
-                        // Let the native selectable handle taps, keyboard and accessibility actions.
-                        if (!change.pressed) return@awaitEachGesture
-                        awaitPointerEvent(PointerEventPass.Final)
-                        if (change.isConsumed) break
+                    if (animator == null) break
+                    change.consume()
+                    val at = change.position.x / slot - .5f
+                    animator.motion.dragTo(if (rtl) last - at else at)
+                    animator.wake()
+                    if (!change.pressed) {
+                        committed = Tab.entries[animator.motion.target.roundToInt()]
+                        select.value(committed)
+                        return@awaitEachGesture
                     }
                 }
             } finally {
-                animator?.settle(current.value)
+                animator?.settle(committed ?: current.value)
             }
             discardDockGesture()
         }

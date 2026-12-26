@@ -10,13 +10,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import compose.iot.core.*
 import compose.iot.ui.components.LinkButton
+import compose.iot.ui.design.AppCard
 import compose.iot.ui.design.AppTextButton
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -87,21 +87,20 @@ internal fun EntityBrowser(
                 }
             }
         }
-    DevicesWindow(close) {
+    EditorPage("发现实体", close) { compact ->
         LazyColumn(
-            Modifier.fillMaxWidth().weight(1f, fill = false),
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 20.dp, bottom = 8.dp),
+            Modifier.fillMaxWidth().weight(1f),
+            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             item {
-                Text("发现实体 · ${source.name}", Modifier.semantics { heading() }, style = MiuixTheme.textStyles.title3)
-            }
-            item {
-                DeviceHint("点「添加」立即导入，实体状态以本次查询为准。")
-                DeviceChoice("添加到设备", target?.name ?: deviceLabels.first(), deviceLabels) {
-                    target = devices.getOrNull(it - 1)
+                FormSection(source.name) {
+                    DeviceChoice("添加到设备", target?.name ?: deviceLabels.first(), deviceLabels) {
+                        target = devices.getOrNull(it - 1)
+                    }
+                    TargetBoard(workspace.boards, boardId) { boardId = it }
+                    DeviceHint("点「添加」立即导入，实体状态以本次查询为准。")
                 }
-                TargetBoard(workspace.boards, boardId) { boardId = it }
             }
             item { DeviceSearch(query, { query = it }, "搜索实体名称或 ID") }
             if (added.isNotEmpty()) {
@@ -121,38 +120,44 @@ internal fun EntityBrowser(
             }
             items(results, key = { it.id }) { entity ->
                 val known = entity.id in added
-                HorizontalDivider()
-                BasicComponent(
-                    insideMargin = PaddingValues(top = 12.dp),
-                    endActions = {
-                        AppTextButton(
-                            text = if (known) "已添加" else "添加",
-                            onClick = { hub.edit { it.addEntity(source, entity, target, boardId) } },
-                            modifier = Modifier.semantics { contentDescription = if (known) "${entity.name}已添加" else "添加${entity.name}" },
-                            minHeight = 48.dp,
-                            enabled = !known,
-                        )
-                    },
-                ) {
-                    Text(entity.name, style = MiuixTheme.textStyles.headline2)
-                    DeviceHint(entity.id)
-                    val state =
-                        when (entity.state) {
-                            "unknown" -> "未知"
-                            "unavailable" -> "不可用"
-                            else -> entity.state + entity.unit
-                        }
-                    Text(state, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                AppCard(Modifier.fillMaxWidth()) {
+                    BasicComponent(
+                        insideMargin = PaddingValues(16.dp),
+                        endActions = {
+                            AppTextButton(
+                                text = if (known) "已添加" else "添加",
+                                onClick = { hub.edit { it.addEntity(source, entity, target, boardId) } },
+                                modifier = Modifier.semantics { contentDescription = if (known) "${entity.name}已添加" else "添加${entity.name}" },
+                                minHeight = 48.dp,
+                                enabled = !known,
+                            )
+                        },
+                    ) {
+                        Text(entity.name, style = MiuixTheme.textStyles.headline2)
+                        DeviceHint(entity.id)
+                        val state =
+                            when (entity.state) {
+                                "unknown" -> "未知"
+                                "unavailable" -> "不可用"
+                                else -> entity.state + entity.unit
+                            }
+                        Text(state, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    }
                 }
             }
         }
-        DeviceActions(
+        EditorActions(
             action = if (addedCount > 0) "完成 · 已添加 $addedCount" else "完成",
+            compact = compact,
             enabled = true,
             onAction = close,
-            onCancel = { refresh++ },
-            cancelText = "刷新",
-            cancelEnabled = entities != null || error != null,
+            secondary = {
+                AppTextButton(
+                    text = "刷新",
+                    onClick = { refresh++ },
+                    enabled = entities != null || error != null,
+                )
+            },
         )
     }
 }
@@ -294,63 +299,61 @@ internal fun SampleForm(
         }
     val invalidName = selected.keys.any { names[it]?.isBlank() == true }
     val available = remember(fields, known) { fields.count { it.point.path !in known } }
-    DevicesWindow(close) {
+    EditorPage("从样本添加", close) { compact ->
         val focus = LocalFocusManager.current
         LazyColumn(
-            Modifier.fillMaxWidth().weight(1f, fill = false),
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 20.dp, bottom = 8.dp),
+            Modifier.fillMaxWidth().weight(1f),
+            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             item {
-                Text("从样本添加 · ${device.name}", Modifier.semantics { heading() }, style = MiuixTheme.textStyles.title3)
-            }
-            item { DeviceHint("解析一条 JSON 消息，再选择要创建的数据点。同一主题只需订阅一次。") }
-            item { DeviceField("状态主题", topic, { topic = it }, placeholder = "greenhouse/state") }
-            item {
-                DeviceField("上报样本（不保存）", sample, { sample = it }, multiline = true)
-            }
-            item {
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    LinkButton(
-                        text = "填入示例",
-                        onClick = {
-                            if (topic.isBlank()) topic = "greenhouse/state"
-                            sample = """{"temperature":26.5,"humidity":65,"light":true}"""
-                        },
-                    )
-                    LinkButton(
-                        text = "最近收到",
-                        onClick = {
-                            val log = hub.logs.value.firstOrNull { it.sourceId == device.sourceId && it.topic == topic && it.kind == "收到" }
-                            if (log == null) message = "没有这条主题的消息，请先在工具页监视或手动粘贴。" else sample = log.text
-                        },
-                        enabled = validTopic(topic),
-                    )
+                FormSection("设备 · ${device.name}") {
+                    DeviceField("状态主题", topic, { topic = it }, placeholder = "greenhouse/state")
+                    DeviceField("上报样本（不保存）", sample, { sample = it }, multiline = true)
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        LinkButton(
+                            text = "填入示例",
+                            onClick = {
+                                if (topic.isBlank()) topic = "greenhouse/state"
+                                sample = """{"temperature":26.5,"humidity":65,"light":true}"""
+                            },
+                        )
+                        LinkButton(
+                            text = "最近收到",
+                            onClick = {
+                                val log = hub.logs.value.firstOrNull { it.sourceId == device.sourceId && it.topic == topic && it.kind == "收到" }
+                                if (log == null) message = "没有这条主题的消息，请先在工具页监视或手动粘贴。" else sample = log.text
+                            },
+                            enabled = validTopic(topic),
+                        )
+                    }
+                    if (error != null) DeviceHint(error)
+                    message?.let { DeviceHint(it, error = true) }
+                    if (submitted && result == null) LinearProgressIndicator(Modifier.fillMaxWidth())
+                    result?.hint?.let { DeviceHint(it, error = fields.isEmpty()) }
                 }
-                if (error != null) DeviceHint(error)
-                message?.let { DeviceHint(it, error = true) }
-                if (submitted && result == null) LinearProgressIndicator(Modifier.fillMaxWidth())
-                result?.hint?.let { DeviceHint(it, error = fields.isEmpty()) }
             }
             if (fields.isNotEmpty()) {
                 item {
-                    TargetBoard(workspace.boards, boardId) { boardId = it }
-                    if (available == 0) {
-                        DeviceHint("样本中的字段均已添加。")
-                    } else {
-                        DeviceHint("可添加 $available 个只读数据点。之后可编辑单位、换算或控制设置。")
-                        val allSelected = selected.size == available
-                        LinkButton(if (allSelected) "取消全选" else "全选未添加字段", {
-                            if (allSelected) {
-                                selected.clear()
-                            } else {
-                                for ((point) in fields) {
-                                    if (point.path !in known) selected[point.id] = true
+                    FormSection("导入设置") {
+                        TargetBoard(workspace.boards, boardId) { boardId = it }
+                        if (available == 0) {
+                            DeviceHint("样本中的字段均已添加。")
+                        } else {
+                            DeviceHint("可添加 $available 个只读数据点。之后可编辑单位、换算或控制设置。")
+                            val allSelected = selected.size == available
+                            LinkButton(if (allSelected) "取消全选" else "全选未添加字段", {
+                                if (allSelected) {
+                                    selected.clear()
+                                } else {
+                                    for ((point) in fields) {
+                                        if (point.path !in known) selected[point.id] = true
+                                    }
                                 }
-                            }
-                        })
+                            })
+                        }
+                        if (invalidName) DeviceHint("请填写已勾选的数据点名称。", error = true)
                     }
-                    if (invalidName) DeviceHint("请填写已勾选的数据点名称。", error = true)
                 }
                 items(fields, key = { it.point.id }) { (point, value) ->
                     val knownField = point.path in known
@@ -378,18 +381,19 @@ internal fun SampleForm(
             }
         }
         if (fields.isEmpty()) {
-            DeviceActions(
+            EditorActions(
                 action = if (submitted && result == null) "解析中" else "解析样本",
+                compact = compact,
                 enabled = error == null && !submitted,
                 onAction = {
                     focus.clearFocus()
                     submitted = true
                 },
-                onCancel = close,
             )
         } else {
-            DeviceActions(
+            EditorActions(
                 action = "添加 ${selected.size} 个数据点",
+                compact = compact,
                 enabled = selected.isNotEmpty() && !invalidName,
                 onAction = {
                     val chosen = fields.filter { it.point.id in selected }
@@ -401,7 +405,6 @@ internal fun SampleForm(
                     hub.notify("已添加 ${points.size} 个数据点")
                     close()
                 },
-                onCancel = close,
             )
         }
     }

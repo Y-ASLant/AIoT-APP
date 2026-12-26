@@ -1,35 +1,25 @@
 package compose.iot.ui.v2
 
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.TextFieldState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.rotate
-import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.heading
-import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
-import androidx.compose.ui.window.SecureFlagPolicy
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewmodel.compose.viewModel
 import compose.iot.core.*
 import compose.iot.ui.components.ActionDialog
 import compose.iot.ui.components.CredentialField
 import compose.iot.ui.components.LinkButton
 import compose.iot.ui.components.OptionPicker
-import compose.iot.ui.design.AppButton
-import compose.iot.ui.design.AppCard
 import compose.iot.ui.design.AppSwitchPreference
 import compose.iot.ui.design.AppTextField
 import top.yukonga.miuix.kmp.basic.*
@@ -114,7 +104,6 @@ internal fun DeviceOptions(
     content: @Composable () -> Unit,
 ) {
     var expanded by rememberSaveable { mutableStateOf(initiallyExpanded) }
-    HorizontalDivider()
     BasicComponent(
         modifier = Modifier.semantics { stateDescription = if (expanded) "已展开" else "已收起" },
         insideMargin = PaddingValues(vertical = 6.dp),
@@ -158,7 +147,6 @@ internal fun DeleteDeviceItem(
     onDelete: () -> Unit,
 ) {
     var confirming by remember { mutableStateOf(false) }
-    HorizontalDivider()
     LinkButton(
         text = "删除$type",
         onClick = { confirming = true },
@@ -179,109 +167,6 @@ internal fun DeleteDeviceItem(
 }
 
 @Composable
-internal fun DevicesWindow(
-    close: () -> Unit,
-    secure: Boolean = false,
-    body: @Composable ColumnScope.() -> Unit,
-) {
-    Dialog(
-        onDismissRequest = close,
-        properties =
-            DialogProperties(
-                usePlatformDefaultWidth = false,
-                decorFitsSystemWindows = false,
-                securePolicy = if (secure) SecureFlagPolicy.SecureOn else SecureFlagPolicy.Inherit,
-            ),
-    ) {
-        AppCard(
-            modifier =
-                Modifier
-                    .systemBarsPadding()
-                    .imePadding()
-                    .padding(12.dp)
-                    .widthIn(max = 560.dp)
-                    .fillMaxWidth(),
-            content = body,
-        )
-    }
-}
-
-@Composable
-internal fun DeviceActions(
-    action: String,
-    enabled: Boolean,
-    onAction: () -> Unit,
-    onCancel: () -> Unit,
-    cancelText: String = "取消",
-    cancelEnabled: Boolean = true,
-) {
-    Row(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        val padding = PaddingValues(horizontal = 8.dp, vertical = 10.dp)
-        AppButton(
-            onClick = onCancel,
-            modifier = Modifier.weight(1f),
-            enabled = cancelEnabled,
-            minHeight = 48.dp,
-            insideMargin = padding,
-        ) {
-            Text(cancelText, textAlign = TextAlign.Center, style = MiuixTheme.textStyles.button)
-        }
-        AppButton(
-            onClick = onAction,
-            modifier = Modifier.weight(1.5f),
-            enabled = enabled,
-            minHeight = 48.dp,
-            insideMargin = padding,
-            colors = ButtonDefaults.buttonColorsPrimary(),
-        ) {
-            Text(action, textAlign = TextAlign.Center, style = MiuixTheme.textStyles.button)
-        }
-    }
-}
-
-@Composable
-internal fun DevicesForm(
-    title: String,
-    close: () -> Unit,
-    error: String?,
-    save: () -> Unit,
-    action: String = "保存",
-    secure: Boolean = false,
-    body: @Composable ColumnScope.() -> Unit,
-) {
-    DevicesWindow(close, secure) {
-        Column(
-            Modifier
-                .fillMaxWidth()
-                .weight(1f, fill = false)
-                .verticalScroll(rememberScrollState())
-                .padding(start = 16.dp, end = 16.dp, top = 20.dp, bottom = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            Text(title, Modifier.semantics { heading() }, style = MiuixTheme.textStyles.title3)
-            body()
-        }
-        if (error != null) {
-            Box(
-                Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp)
-                    .heightIn(max = 64.dp)
-                    .verticalScroll(rememberScrollState())
-                    .semantics { liveRegion = LiveRegionMode.Polite },
-            ) {
-                DeviceHint(error, error = true)
-            }
-        }
-        DeviceActions(action, enabled = error == null, onAction = save, onCancel = close)
-    }
-}
-
-@Composable
 private fun GroupField(
     value: String,
     change: (String) -> Unit,
@@ -293,6 +178,17 @@ private fun GroupField(
     }
 }
 
+// Navigation-scoped memory survives rotation without writing credentials to saved state.
+private class ConnectionDraft(
+    source: Source,
+    credentials: Credentials,
+) : ViewModel() {
+    val password = TextFieldState(credentials.password)
+    val username = mutableStateOf(credentials.username)
+    val draft = mutableStateOf(source)
+    val interval = mutableStateOf(source.pollSeconds.toString())
+}
+
 @Composable
 internal fun ServerForm(
     hub: Hub,
@@ -302,11 +198,11 @@ internal fun ServerForm(
 ) {
     val editing = workspace.sources.any { it.id == initial.id }
     val mqtt = initial.protocol == Protocol.MQTT
-    val credentials = remember(initial.id) { if (editing) hub.credentials(initial.id) else Credentials() }
-    val password = remember { TextFieldState(credentials.password) }
-    var username by remember { mutableStateOf(credentials.username) }
-    var draft by remember { mutableStateOf(initial) }
-    var interval by remember { mutableStateOf(initial.pollSeconds.toString()) }
+    val state = viewModel { ConnectionDraft(initial, if (editing) hub.credentials(initial.id) else Credentials()) }
+    val password = state.password
+    var username by state.username
+    var draft by state.draft
+    var interval by state.interval
     var confirm by remember { mutableStateOf(false) }
     val source =
         draft.copy(
@@ -341,7 +237,7 @@ internal fun ServerForm(
         DeviceConfirmation("确认保存连接？", warning, "仍然保存", { confirm = false }, ::save)
     }
     val protocol = if (mqtt) "MQTT" else "Home Assistant"
-    DevicesForm(
+    EditorForm(
         title = if (editing) "编辑 $protocol" else "添加 $protocol",
         close = close,
         error = error,
@@ -349,35 +245,55 @@ internal fun ServerForm(
         action = if (source.enabled) "保存并连接" else "保存",
         secure = true,
     ) {
-        DeviceField("数据源名称", draft.name, { draft = draft.copy(name = it) }, placeholder = "例如：温室服务器")
-        DeviceField("服务器地址", draft.url, { draft = draft.copy(url = it) }, KeyboardType.Uri)
-        DeviceHint(if (mqtt) "TLS：ssl://broker.example.org:8883\n明文：tcp://192.168.1.10:1883" else "例如 https://ha.example.org 或 http://192.168.1.10:8123，无需 /api。")
-        if (source.isCleartext) DeviceHint(cleartextWarning, error = true)
-        if (mqtt) DeviceField("用户名（可选）", username, { username = it })
-        CredentialField(password, if (mqtt) "密码（可选）" else "长期访问令牌")
-        DeviceHint("凭据仅保存在本机，不随配置导出。请勿在地址或消息中填写凭据。")
-        DeviceToggle("自动连接", "保存后连接，断开时自动重试。", draft.enabled) { draft = draft.copy(enabled = it) }
-        val groups =
-            remember(workspace.sources) {
-                workspace.sources
-                    .map { it.group }
-                    .filter { it.isNotBlank() }
-                    .distinct()
+        FormSection("连接信息") {
+            AppTextField(draft.name, { draft = draft.copy(name = it) }, label = "数据源名称", singleLine = true)
+            AppTextField(
+                draft.url,
+                { draft = draft.copy(url = it) },
+                label = "服务器地址",
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, autoCorrectEnabled = false),
+            )
+            DeviceHint(
+                if (mqtt) {
+                    "例如 ssl://broker.example.org:8883，或 tcp://主机:端口"
+                } else {
+                    "例如 https://ha.example.org 或 http://主机:8123，不含 /api"
+                },
+            )
+            if (source.isCleartext) DeviceHint(cleartextWarning, error = true)
+        }
+        FormSection(if (mqtt) "身份验证（可选）" else "身份验证") {
+            if (mqtt) AppTextField(username, { username = it }, label = "用户名", singleLine = true)
+            CredentialField(password, if (mqtt) "密码" else "长期访问令牌")
+            DeviceHint("凭据仅保存在本机，不随配置导出。")
+        }
+        FormSection("连接选项") {
+            DeviceToggle("自动连接", "保存后连接，断开时自动重试。", draft.enabled) { draft = draft.copy(enabled = it) }
+            if (!mqtt) {
+                DeviceField("轮询间隔（秒，1–86400）", interval, { interval = it }, KeyboardType.Number)
             }
-        GroupField(draft.group, { draft = draft.copy(group = it) }, groups)
-        if (mqtt) {
-            DeviceOptions("客户端与消息设置", initiallyExpanded = initial.retain || initial.willTopic.isNotEmpty()) {
-                DeviceField("客户端 ID", draft.clientId, { draft = draft.copy(clientId = it) })
-                val levels = remember { listOf("0 · 最多一次", "1 · 至少一次", "2 · 恰好一次") }
-                DeviceChoice("QoS", levels.getOrNull(draft.qos) ?: draft.qos.toString(), levels) { draft = draft.copy(qos = it) }
-                DeviceToggle("保留消息（Retain）", "服务器会向新订阅者重发最后一条保留消息，请谨慎用于指令。", draft.retain) {
-                    draft = draft.copy(retain = it)
+            HorizontalDivider()
+            DeviceOptions("高级设置", initiallyExpanded = initial.group.isNotBlank() || initial.retain || initial.willTopic.isNotEmpty()) {
+                val groups =
+                    remember(workspace.sources) {
+                        workspace.sources
+                            .map { it.group }
+                            .filter { it.isNotBlank() }
+                            .distinct()
+                    }
+                GroupField(draft.group, { draft = draft.copy(group = it) }, groups)
+                if (mqtt) {
+                    DeviceField("客户端 ID", draft.clientId, { draft = draft.copy(clientId = it) })
+                    val levels = remember { listOf("0 · 最多一次", "1 · 至少一次", "2 · 恰好一次") }
+                    DeviceChoice("QoS", levels.getOrNull(draft.qos) ?: draft.qos.toString(), levels) { draft = draft.copy(qos = it) }
+                    DeviceToggle("保留消息（Retain）", "服务器会向新订阅者重发最后一条保留消息，请谨慎用于指令。", draft.retain) {
+                        draft = draft.copy(retain = it)
+                    }
+                    DeviceField("遗嘱主题（可选）", draft.willTopic, { draft = draft.copy(willTopic = it) })
+                    DeviceField("异常断开时发布的遗嘱消息", draft.willPayload, { draft = draft.copy(willPayload = it) }, multiline = true)
                 }
-                DeviceField("遗嘱主题（可选）", draft.willTopic, { draft = draft.copy(willTopic = it) })
-                DeviceField("异常断开时发布的遗嘱消息", draft.willPayload, { draft = draft.copy(willPayload = it) }, multiline = true)
             }
-        } else {
-            DeviceField("轮询间隔（秒，1–86400）", interval, { interval = it }, KeyboardType.Number)
         }
         if (editing) {
             DeleteDeviceItem("数据源", initial.name, "及其凭据、下属设备、数据点、历史、关联控件和告警") {
@@ -389,6 +305,12 @@ internal fun ServerForm(
     }
 }
 
+private class DeviceDraft(
+    initial: Device,
+) : ViewModel() {
+    val device = mutableStateOf(initial)
+}
+
 @Composable
 internal fun DeviceForm(
     hub: Hub,
@@ -397,9 +319,9 @@ internal fun DeviceForm(
     close: () -> Unit,
 ) {
     val editing = workspace.devices.any { it.id == initial.id }
-    var draft by remember { mutableStateOf(initial) }
+    var draft by viewModel { DeviceDraft(initial) }.device
     val parent = workspace.sources.first { it.id == initial.sourceId }
-    DevicesForm(
+    EditorForm(
         title = if (editing) "编辑设备" else "添加设备",
         close = close,
         error = if (draft.name.isBlank()) "请输入设备名称。" else null,
@@ -412,17 +334,20 @@ internal fun DeviceForm(
             close()
         },
     ) {
-        DeviceHint("数据源：${parent.name}")
-        DeviceField("设备名称", draft.name, { draft = draft.copy(name = it) }, placeholder = "例如：温室 ESP32")
-        val groups =
-            remember(workspace.devices) {
-                workspace.devices
-                    .map { it.group }
-                    .filter { it.isNotBlank() }
-                    .distinct()
-            }
-        GroupField(draft.group, { draft = draft.copy(group = it) }, groups)
-        DeviceToggle("启用设备", "停用后暂停该设备下的所有数据点。", draft.enabled) { draft = draft.copy(enabled = it) }
+        FormSection("数据源 · ${parent.name}") {
+            DeviceField("设备名称", draft.name, { draft = draft.copy(name = it) }, placeholder = "例如：温室 ESP32")
+            val groups =
+                remember(workspace.devices) {
+                    workspace.devices
+                        .map { it.group }
+                        .filter { it.isNotBlank() }
+                        .distinct()
+                }
+            GroupField(draft.group, { draft = draft.copy(group = it) }, groups)
+        }
+        FormSection {
+            DeviceToggle("启用设备", "停用后暂停该设备下的所有数据点。", draft.enabled) { draft = draft.copy(enabled = it) }
+        }
         if (editing) {
             DeleteDeviceItem("设备", initial.name, "及其数据点、历史、关联控件和告警") {
                 hub.edit { old -> old.copy(devices = old.devices.filterNot { it.id == initial.id }) }

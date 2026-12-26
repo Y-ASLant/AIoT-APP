@@ -15,48 +15,40 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import androidx.core.content.pm.PackageInfoCompat
 import androidx.core.net.toUri
 import androidx.navigation.NavController
+import compose.iot.BuildConfig
 import compose.iot.R
 import compose.iot.ui.components.ActionDialog
 import compose.iot.ui.design.AppArrowPreference
 import compose.iot.ui.design.AppButton
 import compose.iot.ui.design.AppCard
+import compose.iot.ui.design.EntryIcon
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import timber.log.Timber
 import top.yukonga.miuix.kmp.basic.*
+import top.yukonga.miuix.kmp.icon.MiuixIcons
+import top.yukonga.miuix.kmp.icon.extended.Recent
+import top.yukonga.miuix.kmp.squircle.squircleSurface
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import java.net.URL
-import java.util.Calendar
 import kotlin.math.log10
 import kotlin.math.pow
 
 @Composable
 fun AboutPage(navController: NavController) {
     val context = LocalContext.current
-    val year = remember { Calendar.getInstance().get(Calendar.YEAR) }
     var updateInfo by remember { mutableStateOf<UpdateInfo?>(null) }
     val coroutineScope = rememberCoroutineScope()
     var isCheckingUpdate by remember { mutableStateOf(false) }
     var updateMessage by remember { mutableStateOf("") }
     val snackbarHostState = remember { SnackbarHostState() }
 
-    val packageInfo =
-        remember {
-            try {
-                context.packageManager.getPackageInfo(context.packageName, 0)
-            } catch (_: Exception) {
-                null
-            }
-        }
-
-    val versionCode = packageInfo?.let { PackageInfoCompat.getLongVersionCode(it) }
-    val currentVersionCode = versionCode?.toInt() ?: 0
-    val currentVersionName = packageInfo?.versionName ?: "0.0.0"
+    val currentVersionCode = BuildConfig.VERSION_CODE
+    val currentVersionName = BuildConfig.VERSION_NAME
 
     fun checkForUpdate() {
         if (isCheckingUpdate) return
@@ -92,67 +84,51 @@ fun AboutPage(navController: NavController) {
             verticalArrangement = Arrangement.spacedBy(12.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
+            val colors = MiuixTheme.colorScheme
             Column(
-                modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
+                modifier = Modifier.fillMaxWidth().padding(vertical = 32.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 Icon(
                     painter = painterResource(R.drawable.fluentiot24regular),
                     contentDescription = null,
-                    modifier = Modifier.size(64.dp),
-                    tint = MiuixTheme.colorScheme.primary,
+                    modifier = Modifier.size(76.dp).squircleSurface(colors.primary, 22.dp).padding(14.dp),
+                    tint = colors.onPrimary,
                 )
-                Text("AIoT", style = MiuixTheme.textStyles.title2, textAlign = TextAlign.Center)
-                Text("物联网数据监控平台", style = MiuixTheme.textStyles.body1, textAlign = TextAlign.Center)
+                Text("AIoT", modifier = Modifier.padding(top = 6.dp), style = MiuixTheme.textStyles.title1)
                 Text(
-                    text = "版本 $currentVersionName (${versionCode ?: "-"})",
+                    text = "版本 $currentVersionName ($currentVersionCode)",
                     style = MiuixTheme.textStyles.body2,
-                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    color = colors.onSurfaceVariantSummary,
                     textAlign = TextAlign.Center,
                 )
-                AppButton(
-                    onClick = ::checkForUpdate,
-                    modifier = Modifier.padding(top = 10.dp),
-                    colors = ButtonDefaults.buttonColorsPrimary(),
-                    enabled = !isCheckingUpdate,
-                ) {
-                    if (isCheckingUpdate) {
-                        CircularProgressIndicator(size = 18.dp, strokeWidth = 2.dp)
-                        Spacer(Modifier.width(8.dp))
-                    }
-                    Text(if (isCheckingUpdate) "正在检查…" else "检查更新")
-                }
             }
             AppCard(modifier = Modifier.fillMaxWidth()) {
                 AppArrowPreference(
                     title = "更新日志",
+                    startAction = { EntryIcon(MiuixIcons.Recent) },
                     onClick = { navController.navigate("changelog") },
                 )
-                BasicComponent(
-                    title = "关于此工具",
-                    summary = "通过 MQTT 与 Home Assistant 连接设备，自定义仪表盘、查看实时数据和历史记录。界面基于 Miuix。",
-                )
             }
-            Column {
-                SmallTitle("相关链接", insideMargin = PaddingValues(start = 16.dp, bottom = 8.dp))
-                AppCard(modifier = Modifier.fillMaxWidth()) {
-                    AboutLink(R.drawable.upload, "云盘", "https://aslant.top/Cloud/OneDrive/?login=ASLant")
-                    AboutLink(R.drawable.data, "主页", "https://aslant.top")
-                    AboutLink(R.drawable.download, "下载", "https://aslant.top/Cloud/")
-                    AboutLink(R.drawable.data, "主题源码 · Eclipse Thermal（GPLv3）", "https://github.com/Asphyxia-QAQ/Eclipse-Thermal-Android/tree/20797e5ecde7caa5855eb9870600f16f74ce112e")
+            AppButton(
+                onClick = ::checkForUpdate,
+                modifier = Modifier.fillMaxWidth(),
+                colors = ButtonDefaults.buttonColorsPrimary(),
+                enabled = !isCheckingUpdate,
+            ) {
+                if (isCheckingUpdate) {
+                    CircularProgressIndicator(size = 18.dp, strokeWidth = 2.dp)
+                    Spacer(Modifier.width(8.dp))
                 }
-            }
-            AppCard(modifier = Modifier.fillMaxWidth()) {
-                BasicComponent(
-                    title = "应用作者",
-                    summary = "作者：ASLant\n专业：物联网工程技术\n学校：山东工程职业技术大学",
-                )
+                Text(if (isCheckingUpdate) "正在检查…" else "检查更新")
             }
             Text(
-                text = "© $year ASLant",
-                style = MiuixTheme.textStyles.footnote1,
-                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                "连接 MQTT 与 Home Assistant，在一个面板中查看数据、控制设备。",
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                style = MiuixTheme.textStyles.body2,
+                color = colors.onSurfaceVariantSummary,
+                textAlign = TextAlign.Center,
             )
         }
         SnackbarHost(state = snackbarHostState, modifier = Modifier.align(Alignment.BottomCenter))
@@ -208,27 +184,6 @@ fun AboutPage(navController: NavController) {
             updateMessage = ""
         }
     }
-}
-
-@Composable
-private fun AboutLink(
-    icon: Int,
-    label: String,
-    url: String,
-) {
-    val context = LocalContext.current
-    AppArrowPreference(
-        title = label,
-        startAction = {
-            Icon(
-                painter = painterResource(icon),
-                contentDescription = null,
-                modifier = Modifier.size(24.dp),
-                tint = MiuixTheme.colorScheme.primary,
-            )
-        },
-        onClick = { context.startActivity(Intent(Intent.ACTION_VIEW, url.toUri())) },
-    )
 }
 
 private data class UpdateInfo(

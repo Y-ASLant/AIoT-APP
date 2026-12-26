@@ -11,7 +11,6 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.*
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -26,12 +25,13 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavController
 import compose.iot.core.Hub
-import compose.iot.core.Protocol
 import compose.iot.ui.design.PageHeader
 import compose.iot.ui.theme.LocalAppearance
 import compose.iot.ui.theme.page.SettingsPage
 import compose.iot.ui.v2.BoardsPage
+import compose.iot.ui.v2.DeviceEditor
 import compose.iot.ui.v2.DevicesPage
+import compose.iot.ui.v2.TileRoute
 import compose.iot.ui.v2.ToolsPage
 import top.yukonga.miuix.kmp.basic.*
 import top.yukonga.miuix.kmp.blur.layerBackdrop
@@ -57,13 +57,13 @@ private val tabMotion = tween<IntOffset>(durationMillis = 310, easing = CubicBez
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun MainScaffold(
+internal fun MainScaffold(
     navController: NavController,
     hub: Hub,
     snackbar: SnackbarHostState,
+    selected: Tab,
+    onSelect: (Tab) -> Unit,
 ) {
-    var selected by rememberSaveable { mutableStateOf(Tab.BOARDS) }
-    var requestedProtocol by rememberSaveable { mutableStateOf<Protocol?>(null) }
     val saved = rememberSaveableStateHolder()
     val appearance = LocalAppearance.current
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
@@ -78,11 +78,11 @@ fun MainScaffold(
             contentWindowInsets = WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom),
             snackbarHost = { SnackbarHost(snackbar) },
             bottomBar = {
-                if (showDock) AppDock(selected = selected, onSelect = { selected = it }, backdrop = backdrop)
+                if (showDock) AppDock(selected = selected, onSelect = onSelect, backdrop = backdrop)
             },
         ) { insets ->
             Row(Modifier.fillMaxSize()) {
-                if (wide) SideNavigation(selected) { selected = it }
+                if (wide) SideNavigation(selected, onSelect)
                 AnimatedContent(
                     targetState = selected,
                     modifier =
@@ -106,12 +106,7 @@ fun MainScaffold(
                             bottomSpace = insets.calculateBottomPadding(),
                             navController = navController,
                             hub = hub,
-                            requestedProtocol = requestedProtocol,
-                            onRequestHandled = { requestedProtocol = null },
-                            openDevices = { protocol ->
-                                requestedProtocol = protocol
-                                selected = Tab.DEVICES
-                            },
+                            openDevices = { onSelect(Tab.DEVICES) },
                         )
                     }
                 }
@@ -144,9 +139,7 @@ private fun MainPage(
     bottomSpace: Dp,
     navController: NavController,
     hub: Hub,
-    requestedProtocol: Protocol?,
-    onRequestHandled: () -> Unit,
-    openDevices: (Protocol?) -> Unit,
+    openDevices: () -> Unit,
 ) {
     val openTransfer = { navController.navigate("transfer") }
     val openVideo = { navController.navigate("video_stream") }
@@ -154,8 +147,9 @@ private fun MainPage(
         BoardsPage(
             hub = hub,
             bottomSpace = bottomSpace,
-            onDevices = { openDevices(null) },
-            onConnect = openDevices,
+            onDevices = openDevices,
+            onConnect = { navController.navigate(DeviceEditor.connect(it)) },
+            onEditTile = { boardId, tileId -> navController.navigate(TileRoute(boardId, tileId)) },
             onTransfer = openTransfer,
             onVideo = openVideo,
             onHistory = { navController.navigate("history/${Uri.encode(it)}") },
@@ -168,8 +162,8 @@ private fun MainPage(
             PageHeader(tab.label)
             Box(Modifier.weight(1f).fillMaxWidth().clipToBounds()) {
                 when (tab) {
-                    Tab.DEVICES -> DevicesPage(hub, bottomSpace, openTransfer, requestedProtocol, onRequestHandled)
-                    Tab.TOOLS -> ToolsPage(hub, bottomSpace, { openDevices(null) }, openVideo)
+                    Tab.DEVICES -> DevicesPage(hub, bottomSpace, openTransfer) { navController.navigate(it) }
+                    Tab.TOOLS -> ToolsPage(hub, bottomSpace, openDevices, openVideo)
                     Tab.SETTINGS -> SettingsPage(navController, bottomSpace)
                     Tab.BOARDS -> Unit
                 }

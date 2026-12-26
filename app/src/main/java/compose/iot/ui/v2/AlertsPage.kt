@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -49,6 +50,7 @@ import compose.iot.ui.design.AppArrowPreference
 import compose.iot.ui.design.AppButton
 import compose.iot.ui.design.AppCard
 import compose.iot.ui.design.AppSwitchPreference
+import kotlinx.serialization.Serializable
 import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.HorizontalDivider
@@ -56,9 +58,10 @@ import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 @Composable
-fun AlertsPage(
+internal fun AlertsPage(
     hub: Hub,
     pointId: String?,
+    onEdit: (RuleRoute) -> Unit,
 ) {
     val config by hub.config.collectAsStateWithLifecycle()
     val readings by hub.readings.collectAsStateWithLifecycle()
@@ -68,8 +71,6 @@ fun AlertsPage(
         remember(config.rules, pointId) {
             if (pointId == null) config.rules else config.rules.filter { it.pointId == pointId }
         }
-    var adding by rememberSaveable(pointId) { mutableStateOf(false) }
-    var editing by rememberSaveable(pointId) { mutableStateOf<String?>(null) }
     var deleting by rememberSaveable(pointId) { mutableStateOf<String?>(null) }
     LazyColumn(
         Modifier.fillMaxSize().imePadding(),
@@ -80,7 +81,7 @@ fun AlertsPage(
         if (focus != null) item { Text(config.label(focus), style = MiuixTheme.textStyles.headline1) }
         item {
             AppButton(
-                onClick = { adding = true },
+                onClick = { onEdit(RuleRoute(pointId, null)) },
                 enabled = if (pointId == null) config.points.isNotEmpty() else focus != null,
                 modifier = Modifier.fillMaxWidth(),
                 colors = ButtonDefaults.buttonColorsPrimary(),
@@ -140,19 +141,8 @@ fun AlertsPage(
                 HorizontalDivider(Modifier.padding(horizontal = 16.dp))
                 Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), horizontalArrangement = Arrangement.End) {
                     LinkButton("删除", onClick = { deleting = rule.id }, destructive = true)
-                    LinkButton("编辑", onClick = { editing = rule.id })
+                    LinkButton("编辑", onClick = { onEdit(RuleRoute(pointId, rule.id)) })
                 }
-            }
-        }
-    }
-    val original = rules.find { it.id == editing }
-    if ((adding || original != null) && (pointId == null || focus != null)) {
-        RuleEditor(config, focus, original, close = {
-            adding = false
-            editing = null
-        }) { updated ->
-            hub.edit { old ->
-                if (original == null) old.copy(rules = old.rules + updated) else old.replace(updated)
             }
         }
     }
@@ -220,15 +210,26 @@ private fun NotificationAccess() {
     }
 }
 
+@Serializable
+internal data class RuleRoute(
+    val pointId: String?,
+    val ruleId: String?,
+)
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun RuleEditor(
-    config: Workspace,
-    focus: Point?,
-    original: Rule?,
+internal fun RuleEditor(
+    hub: Hub,
+    route: RuleRoute,
     close: () -> Unit,
-    save: (Rule) -> Unit,
 ) {
+    val config = remember(hub) { hub.config.value }
+    val focus = config.points.find { it.id == route.pointId }
+    val original = config.rules.find { it.id == route.ruleId }
+    if ((route.ruleId != null && original == null) || (route.pointId != null && focus == null)) {
+        LaunchedEffect(route) { close() }
+        return
+    }
     var selected by rememberSaveable { mutableStateOf(original?.pointId ?: focus?.id) }
     val point = remember(config.points, selected) { config.points.find { it.id == selected } }
     var type by rememberSaveable { mutableStateOf(original?.type ?: RuleType.HIGH) }
@@ -253,79 +254,90 @@ private fun RuleEditor(
             }
         }
     val seconds = cooldown.toIntOrNull()?.takeIf { it in 0..31536000 }
-    ActionDialog(
+    EditorForm(
         title = if (original == null) "添加告警规则" else "编辑告警规则",
-        onDismiss = close,
-        cancelText = "取消",
-        confirmText = "保存",
-        confirmEnabled = point != null && threshold != null && seconds != null,
-        onConfirm = {
+        close = close,
+        error =
+            when {
+                point == null -> "请选择要监测的数据点"
+                threshold == null -> "请填写有效的告警阈值"
+                seconds == null -> "请检查冷却时间"
+                else -> null
+            },
+        save = {
             if (point != null && threshold != null && seconds != null) {
-                save(Rule(original?.id ?: newId(), point.id, type, threshold, seconds, recovery, enabled))
+                val rule = Rule(original?.id ?: newId(), point.id, type, threshold, seconds, recovery, enabled)
+                hub.edit { old -> if (original == null) old.copy(rules = old.rules + rule) else old.replace(rule) }
                 close()
             }
         },
     ) {
-        if (focus == null) {
-            val labels =
-                remember(config.points, config.devices, config.sources) {
-                    val sources = config.sources.associate { it.id to it.name }
-                    val devices = config.devices.associate { it.id to listOfNotNull(sources[it.sourceId], it.name).joinToString(" / ") }
-                    config.points.map { listOfNotNull(devices[it.deviceId], it.name).joinToString(" / ") }
+        FormSection("监测对象") {
+            if (focus == null) {
+                val labels =
+                    remember(config.points, config.devices, config.sources) {
+                        val sources = config.sources.associate { it.id to it.name }
+                        val devices = config.devices.associate { it.id to listOfNotNull(sources[it.sourceId], it.name).joinToString(" / ") }
+                        config.points.map { listOfNotNull(devices[it.deviceId], it.name).joinToString(" / ") }
+                    }
+                OptionPicker("数据点", point?.let { config.label(it) } ?: "请选择", labels, framed = false) {
+                    selected = config.points[it].id
                 }
-            OptionPicker("数据点", point?.let { config.label(it) } ?: "请选择", labels, framed = false) {
-                selected = config.points[it].id
+            } else {
+                Text(config.label(focus), style = MiuixTheme.textStyles.subtitle)
             }
-        } else {
-            Text(config.label(focus), style = MiuixTheme.textStyles.subtitle)
         }
-        if (point == null) return@ActionDialog
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            RuleType.entries.forEach { option ->
-                ChoicePill(
-                    label = option.label,
-                    selected = type == option,
-                    onClick = {
-                        if (type != option) {
-                            type = option
-                            limit =
-                                when (option) {
-                                    RuleType.OFFLINE -> point.staleSeconds.toString()
-                                    RuleType.BATTERY -> "20"
-                                    else -> ""
-                                }
-                        }
+        if (point == null) return@EditorForm
+        FormSection("触发条件") {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                RuleType.entries.forEach { option ->
+                    ChoicePill(
+                        label = option.label,
+                        selected = type == option,
+                        onClick = {
+                            if (type != option) {
+                                type = option
+                                limit =
+                                    when (option) {
+                                        RuleType.OFFLINE -> point.staleSeconds.toString()
+                                        RuleType.BATTERY -> "20"
+                                        else -> ""
+                                    }
+                            }
+                        },
+                    )
+                }
+            }
+            DeviceField(
+                label =
+                    when (type) {
+                        RuleType.OFFLINE -> "未上报时长（秒）"
+                        RuleType.BATTERY -> "电量不超过（%）"
+                        else -> "${type.label}阈值"
                     },
-                )
-            }
+                value = limit,
+                change = { limit = it },
+                type =
+                    when (type) {
+                        RuleType.OFFLINE -> KeyboardType.Number
+                        RuleType.BATTERY -> KeyboardType.Decimal
+                        else -> KeyboardType.Text // Signed and scientific values must remain enterable.
+                    },
+            )
+            DeviceHint(
+                when (type) {
+                    RuleType.OFFLINE -> "1 至 31536000 秒，首次无数据从启用起计时"
+                    RuleType.BATTERY -> "0 至 100，以数据点转换后的百分数为准"
+                    else -> (if (point.unit.isBlank()) "" else "单位：${point.unit}。") + "按转换后的数值判断，忽略缓存和过期值"
+                },
+                error = limit.isNotEmpty() && threshold == null,
+            )
         }
-        DeviceField(
-            label =
-                when (type) {
-                    RuleType.OFFLINE -> "未上报时长（秒）"
-                    RuleType.BATTERY -> "电量不超过（%）"
-                    else -> "${type.label}阈值"
-                },
-            value = limit,
-            change = { limit = it },
-            type =
-                when (type) {
-                    RuleType.OFFLINE -> KeyboardType.Number
-                    RuleType.BATTERY -> KeyboardType.Decimal
-                    else -> KeyboardType.Text // Signed and scientific values must remain enterable.
-                },
-        )
-        DeviceHint(
-            when (type) {
-                RuleType.OFFLINE -> "1 至 31536000 秒，首次无数据从启用起计时"
-                RuleType.BATTERY -> "0 至 100，以数据点转换后的百分数为准"
-                else -> (if (point.unit.isBlank()) "" else "单位：${point.unit}。") + "按转换后的数值判断，忽略缓存和过期值"
-            },
-            error = limit.isNotEmpty() && threshold == null,
-        )
-        DeviceField("冷却时间（秒）", cooldown, { cooldown = it }, type = KeyboardType.Number)
-        DeviceHint("0 至 31536000 秒。持续异常只通知一次；恢复后再次异常，冷却结束时仍异常才通知。", error = seconds == null)
-        AppSwitchPreference(recovery, { recovery = it }, "恢复时通知", insideMargin = PaddingValues(vertical = 6.dp))
-        AppSwitchPreference(enabled, { enabled = it }, "启用规则", insideMargin = PaddingValues(vertical = 6.dp))
+        FormSection("通知设置") {
+            DeviceField("冷却时间（秒）", cooldown, { cooldown = it }, type = KeyboardType.Number)
+            DeviceHint("0 至 31536000 秒。持续异常只通知一次；恢复后再次异常，冷却结束时仍异常才通知。", error = seconds == null)
+            AppSwitchPreference(recovery, { recovery = it }, "恢复时通知", insideMargin = PaddingValues(vertical = 6.dp))
+            AppSwitchPreference(enabled, { enabled = it }, "启用规则", insideMargin = PaddingValues(vertical = 6.dp))
+        }
     }
 }

@@ -13,6 +13,7 @@ import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -21,10 +22,12 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.navigation.NavDestination.Companion.hasRoute
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
+import androidx.navigation.toRoute
 import compose.iot.core.AppHub
 import compose.iot.mqtt.MqttForegroundService
 import compose.iot.ui.components.ActionDialog
@@ -32,12 +35,19 @@ import compose.iot.ui.design.AppTopBar
 import compose.iot.ui.theme.AppTheme
 import compose.iot.ui.theme.LocalAppearance
 import compose.iot.ui.theme.function.MainScaffold
+import compose.iot.ui.theme.function.Tab
 import compose.iot.ui.theme.page.AboutPage
 import compose.iot.ui.theme.page.AppearancePage
 import compose.iot.ui.theme.page.ChangelogPage
 import compose.iot.ui.theme.page.video.VideoStreamPage
 import compose.iot.ui.v2.AlertsPage
+import compose.iot.ui.v2.DeviceEditor
+import compose.iot.ui.v2.DeviceEditorPage
 import compose.iot.ui.v2.HistoryPage
+import compose.iot.ui.v2.RuleEditor
+import compose.iot.ui.v2.RuleRoute
+import compose.iot.ui.v2.TileEditor
+import compose.iot.ui.v2.TileRoute
 import compose.iot.ui.v2.TransferPage
 import top.yukonga.miuix.kmp.basic.*
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -83,8 +93,15 @@ private fun AppContent(hub: AppHub) {
         }
     }
     val nav = rememberNavController()
+    var tab by rememberSaveable { mutableStateOf(Tab.BOARDS) }
     val destination by nav.currentBackStackEntryAsState()
     val snackbar = remember { SnackbarHostState() }
+    LaunchedEffect(destination) {
+        val screen = destination?.destination ?: return@LaunchedEffect
+        if (screen.hasRoute<DeviceEditor>() || screen.hasRoute<TileRoute>() || screen.hasRoute<RuleRoute>()) {
+            snackbar.newestSnackbarData()?.dismiss()
+        }
+    }
     LaunchedEffect(hub) {
         hub.messages.collect { snackbar.showSnackbar(it, duration = SnackbarDuration.Short) }
     }
@@ -99,15 +116,23 @@ private fun AppContent(hub: AppHub) {
             popEnterTransition = { slideInHorizontally(tween(270)) { -direction * it / 4 } + fadeIn(tween(270)) },
             popExitTransition = { slideOutHorizontally(tween(270)) { direction * it } },
         ) {
-            composable("index") { MainScaffold(nav, hub, snackbar) }
+            composable("index") { MainScaffold(nav, hub, snackbar, tab) { tab = it } }
+            composable<DeviceEditor> { entry -> DeviceEditorPage(hub, entry.toRoute<DeviceEditor>(), back) }
+            composable<TileRoute> { entry ->
+                TileEditor(hub, entry.toRoute<TileRoute>(), back) {
+                    tab = Tab.DEVICES
+                    back()
+                }
+            }
+            composable<RuleRoute> { entry -> RuleEditor(hub, entry.toRoute<RuleRoute>(), back) }
             composable("appearance") { Detail("主题设置", back) { AppearancePage() } }
             composable("about") { Detail("关于", back) { AboutPage(nav) } }
             composable("changelog") { ChangelogPage(onBack = back) }
             composable("video_stream") { VideoStreamPage(nav) }
             composable("transfer") { Detail("备份与分享", back) { TransferPage(hub) } }
-            composable("alerts") { Detail("告警规则", back) { AlertsPage(hub, null) } }
+            composable("alerts") { Detail("告警规则", back) { AlertsPage(hub, null) { nav.navigate(it) } } }
             composable("alerts/{id}") { entry ->
-                Detail("数据点告警", back) { AlertsPage(hub, entry.arguments?.getString("id")) }
+                Detail("数据点告警", back) { AlertsPage(hub, entry.arguments?.getString("id")) { nav.navigate(it) } }
             }
             composable("history/{id}") { entry ->
                 Detail("历史记录", back) { HistoryPage(hub, requireNotNull(entry.arguments?.getString("id"))) }

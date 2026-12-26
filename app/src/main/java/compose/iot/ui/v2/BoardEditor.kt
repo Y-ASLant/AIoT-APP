@@ -1,23 +1,18 @@
 package compose.iot.ui.v2
 
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalFocusManager
-import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import compose.iot.core.*
 import compose.iot.ui.components.*
 import compose.iot.ui.design.AppArrowPreference
-import compose.iot.ui.design.AppSheet
 import compose.iot.ui.design.AppTabs
 import compose.iot.ui.design.AppTextField
+import kotlinx.serialization.Serializable
 import top.yukonga.miuix.kmp.basic.*
-import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.Delete
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 @Composable
@@ -51,15 +46,33 @@ internal fun ConfirmRemoval(
     }
 }
 
+@Serializable
+internal data class TileRoute(
+    val boardId: String,
+    val tileId: String?,
+)
+
 @Composable
 internal fun TileEditor(
-    workspace: Workspace,
-    existing: Tile?,
-    onDismiss: () -> Unit,
-    onDelete: () -> Unit,
+    hub: Hub,
+    route: TileRoute,
+    close: () -> Unit,
     onDevices: () -> Unit,
-    onSave: (Tile) -> Unit,
 ) {
+    val workspace = remember(hub) { hub.config.value }
+    val board = workspace.boards.find { it.id == route.boardId }
+    val existing = board?.tiles?.find { it.id == route.tileId }
+    if (board == null || (route.tileId != null && existing == null)) {
+        LaunchedEffect(route) { close() }
+        return
+    }
+
+    fun updateTiles(change: (List<Tile>) -> List<Tile>) {
+        hub.edit { old ->
+            old.copy(boards = old.boards.map { if (it.id == board.id) it.copy(tiles = change(it.tiles)) else it })
+        }
+        close()
+    }
     var title by rememberSaveable { mutableStateOf(existing?.title.orEmpty()) }
     var control by rememberSaveable {
         mutableStateOf(existing?.control ?: if (workspace.points.isEmpty()) Control.VIDEO else Control.VALUE)
@@ -85,71 +98,62 @@ internal fun TileEditor(
             control !in supported -> "该数据点不支持此控件，请更换控件或数据点。"
             else -> null
         }
-    AppSheet(
+    EditorForm(
         title =
             when {
                 existing != null -> "编辑控件"
                 videoOnly -> "添加视频控件"
                 else -> "添加控件"
             },
-        onDismissRequest = onDismiss,
-        insideMargin = DpSize(20.dp, 0.dp),
-        endAction =
-            if (existing == null) {
-                null
-            } else {
-                { IconButton(onClick = onDelete) { Icon(MiuixIcons.Delete, "删除控件", tint = MiuixTheme.colorScheme.error) } }
-            },
+        close = close,
+        error = issue,
+        save = {
+            val saved =
+                Tile(
+                    id = existing?.id ?: newId(),
+                    pointId = if (control == Control.VIDEO) "" else requireNotNull(pointId),
+                    control = control,
+                    style = style,
+                    width = width,
+                    title = title.trim(),
+                )
+            updateTiles { tiles -> if (existing == null) tiles + saved else tiles.map { if (it.id == saved.id) saved else it } }
+        },
     ) {
-        Column(Modifier.fillMaxWidth().navigationBarsPadding().displayCutoutPadding()) {
-            Column(
-                modifier = Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()).padding(bottom = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                if (!videoOnly) ControlPicker(Control.entries, control) { control = it }
-                if (control != Control.VIDEO && workspace.points.isNotEmpty()) {
-                    PointPicker(workspace, point) { pointId = it.id }
-                }
-                if (issue != null) {
-                    Text(issue, color = MiuixTheme.colorScheme.error, style = MiuixTheme.textStyles.body2)
-                    LinkButton("管理数据点", onClick = onDevices)
-                }
-                ControlHint(control, point)
-                AppTextField(
-                    value = title,
-                    onValueChange = { title = it },
-                    label = "标题（可选）",
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                Text("样式", style = MiuixTheme.textStyles.subtitle)
-                AppTabs(
-                    tabs = listOf("填充", "简约", "高亮"),
-                    selectedTabIndex = style.ordinal,
-                    onTabSelected = { style = Style.entries[it] },
-                )
-                Text("宽度 · 窄屏自动单列", style = MiuixTheme.textStyles.subtitle)
-                AppTabs(tabs = listOf("1 列", "2 列"), selectedTabIndex = width - 1, onTabSelected = { width = it + 1 })
+        FormSection("面板 · ${board.name}") {
+            if (!videoOnly) ControlPicker(Control.entries, control) { control = it }
+            if (control != Control.VIDEO && workspace.points.isNotEmpty()) {
+                PointPicker(workspace, point) { pointId = it.id }
             }
-            Spacer(Modifier.height(12.dp))
-            DialogActions(
-                confirmText = "保存",
-                onDismiss = onDismiss,
-                confirmEnabled = issue == null,
-                onConfirm = {
-                    onSave(
-                        Tile(
-                            id = existing?.id ?: newId(),
-                            pointId = if (control == Control.VIDEO) "" else requireNotNull(pointId),
-                            control = control,
-                            style = style,
-                            width = width,
-                            title = title.trim(),
-                        ),
-                    )
-                },
+            if (issue != null) LinkButton("管理数据点", onClick = onDevices)
+            ControlHint(control, point)
+            AppTextField(
+                value = title,
+                onValueChange = { title = it },
+                label = "标题（可选）",
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
             )
-            Spacer(Modifier.height(12.dp))
+        }
+        FormSection("显示方式") {
+            Text("样式", style = MiuixTheme.textStyles.subtitle)
+            AppTabs(
+                tabs = listOf("填充", "简约", "高亮"),
+                selectedTabIndex = style.ordinal,
+                onTabSelected = { style = Style.entries[it] },
+            )
+            Text("宽度 · 窄屏自动单列", style = MiuixTheme.textStyles.subtitle)
+            AppTabs(tabs = listOf("1 列", "2 列"), selectedTabIndex = width - 1, onTabSelected = { width = it + 1 })
+        }
+        if (existing != null) {
+            var deleting by rememberSaveable { mutableStateOf(false) }
+            LinkButton("删除控件", onClick = { deleting = true }, modifier = Modifier.fillMaxWidth(), destructive = true)
+            if (deleting) {
+                ConfirmRemoval("删除这个控件？", "仅从当前面板移除，不会删除数据点、历史、告警或其他面板中的控件。", { deleting = false }) {
+                    deleting = false
+                    updateTiles { tiles -> tiles.filterNot { it.id == existing.id } }
+                }
+            }
         }
     }
 }

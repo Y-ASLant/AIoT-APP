@@ -44,35 +44,6 @@ import top.yukonga.miuix.kmp.icon.extended.Search
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.icon.extended.Link as LinkIcon
 
-private sealed interface DevicesEditor {
-    data object Picker : DevicesEditor
-
-    data class Server(
-        val source: Source,
-    ) : DevicesEditor
-
-    data class UnitDetails(
-        val device: Device,
-    ) : DevicesEditor
-
-    data class Mapping(
-        val point: Point,
-        val protocol: Protocol,
-    ) : DevicesEditor
-
-    data class Discover(
-        val source: Source,
-    ) : DevicesEditor
-
-    data class Sample(
-        val device: Device,
-    ) : DevicesEditor
-
-    data class AddTile(
-        val point: Point,
-    ) : DevicesEditor
-}
-
 private enum class SourceFilter(
     val label: String,
 ) {
@@ -147,18 +118,17 @@ private val foldSaver =
     )
 
 @Composable
-fun DevicesPage(
+internal fun DevicesPage(
     hub: Hub,
     bottomSpace: Dp,
     onTransfer: () -> Unit,
-    requestedProtocol: Protocol?,
-    onRequestHandled: () -> Unit,
+    onEdit: (DeviceEditor) -> Unit,
 ) {
     val workspace by hub.config.collectAsStateWithLifecycle()
     val links by hub.links.collectAsStateWithLifecycle()
     val readings = hub.readings.collectAsStateWithLifecycle()
     val now = hub.now.collectAsStateWithLifecycle()
-    var editor by remember { mutableStateOf<DevicesEditor?>(null) }
+    var pickingSource by rememberSaveable { mutableStateOf(false) }
     var query by rememberSaveable { mutableStateOf("") }
     var filter by rememberSaveable { mutableStateOf(SourceFilter.ALL) }
     val search = query.trim()
@@ -172,9 +142,10 @@ fun DevicesPage(
             if (filter == SourceFilter.ALL) matches else matches.filter { it.source.status(links[it.source.id]) == filter }
         }
     val focus = LocalFocusManager.current
-    val open: (DevicesEditor) -> Unit = {
+    val open: (DeviceEditor) -> Unit = {
         focus.clearFocus()
-        editor = it
+        pickingSource = false
+        onEdit(it)
     }
 
     fun setFolded(
@@ -189,21 +160,14 @@ fun DevicesPage(
         filter = SourceFilter.ALL
     }
 
-    fun newSource(protocol: Protocol) {
-        open(DevicesEditor.Server(Source(name = "", protocol = protocol, url = if (protocol == Protocol.HA) "https://" else "ssl://", enabled = true)))
-    }
+    fun newSource(protocol: Protocol) = open(DeviceEditor.connect(protocol))
 
-    LaunchedEffect(requestedProtocol) {
-        requestedProtocol?.let {
-            newSource(it)
-            onRequestHandled()
-        }
-    }
-    LaunchedEffect(workspace.sources.isEmpty()) {
-        if (workspace.sources.isEmpty()) {
-            resetFilters()
-            folds.clear()
-        }
+    val itemCount = workspace.sources.size + workspace.devices.size + workspace.points.size
+    var previousCount by rememberSaveable { mutableIntStateOf(itemCount) }
+    LaunchedEffect(itemCount) {
+        if (itemCount > previousCount || itemCount == 0) resetFilters()
+        if (itemCount == 0) folds.clear()
+        previousCount = itemCount
     }
     val hasDevices = workspace.devices.isNotEmpty()
     val grouped = remember(workspace.sources) { workspace.sources.any { it.group.isNotBlank() } }
@@ -231,7 +195,10 @@ fun DevicesPage(
                             }
                             if (hasDevices) {
                                 AppButton(
-                                    onClick = { open(DevicesEditor.Picker) },
+                                    onClick = {
+                                        focus.clearFocus()
+                                        pickingSource = true
+                                    },
                                     colors = ButtonDefaults.buttonColorsPrimary(),
                                     minHeight = 48.dp,
                                     insideMargin = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
@@ -297,55 +264,19 @@ fun DevicesPage(
             }
         }
     }
-    val close = {
-        val next = hub.config.value
-        if (next.sources.size > workspace.sources.size || next.devices.size > workspace.devices.size || next.points.size > workspace.points.size) {
-            resetFilters()
-        }
-        editor = null
-        focus.clearFocus()
-    }
-    when (val action = editor) {
-        DevicesEditor.Picker -> {
-            AppSheet(
-                title = "新增数据源",
-                onDismissRequest = close,
-                insideMargin = DpSize(16.dp, 0.dp),
-            ) {
-                Column(Modifier.navigationBarsPadding().verticalScroll(rememberScrollState()).padding(bottom = 12.dp)) {
-                    SourcePicker(onCreate = ::newSource, onTransfer = {
-                        close()
-                        onTransfer()
-                    })
-                }
+    if (pickingSource) {
+        AppSheet(
+            title = "新增数据源",
+            onDismissRequest = { pickingSource = false },
+            insideMargin = DpSize(16.dp, 0.dp),
+        ) {
+            Column(Modifier.navigationBarsPadding().verticalScroll(rememberScrollState()).padding(bottom = 12.dp)) {
+                SourcePicker(onCreate = ::newSource, onTransfer = {
+                    pickingSource = false
+                    onTransfer()
+                })
             }
         }
-
-        is DevicesEditor.Server -> {
-            ServerForm(hub, workspace, action.source, close)
-        }
-
-        is DevicesEditor.UnitDetails -> {
-            DeviceForm(hub, workspace, action.device, close)
-        }
-
-        is DevicesEditor.Mapping -> {
-            PointForm(hub, workspace, action.point, action.protocol, close)
-        }
-
-        is DevicesEditor.Sample -> {
-            SampleForm(hub, workspace, action.device, close)
-        }
-
-        is DevicesEditor.Discover -> {
-            EntityBrowser(hub, workspace, action.source, close)
-        }
-
-        is DevicesEditor.AddTile -> {
-            PointTileForm(hub, workspace, action.point, close)
-        }
-
-        null -> {}
     }
 }
 
@@ -452,7 +383,7 @@ private fun SourceSummary(
     link: Link,
     collapsed: Boolean,
     onCollapse: (Boolean) -> Unit,
-    open: (DevicesEditor) -> Unit,
+    open: (DeviceEditor) -> Unit,
 ) {
     val ha = source.protocol == Protocol.HA
     var confirm by remember { mutableStateOf(false) }
@@ -493,12 +424,12 @@ private fun SourceSummary(
         onToggle = { enabled ->
             when {
                 !enabled -> toggle(false)
-                validateSource(source) != null || (ha && hub.credentials(source.id).password.isBlank()) -> open(DevicesEditor.Server(source))
+                validateSource(source) != null || (ha && hub.credentials(source.id).password.isBlank()) -> open(DeviceEditor(DeviceEditor.Page.SOURCE, source.id))
                 source.isCleartext -> confirm = true
                 else -> toggle(true)
             }
         },
-        onEdit = { open(DevicesEditor.Server(source)) },
+        onEdit = { open(DeviceEditor(DeviceEditor.Page.SOURCE, source.id)) },
         collapsed = collapsed,
         onCollapse = onCollapse,
         details = {
@@ -512,8 +443,8 @@ private fun SourceSummary(
             if (ha && !source.enabled) DeviceHint("启用数据源后可发现实体。")
         },
     ) {
-        LinkButton("添加设备", { open(DevicesEditor.UnitDetails(Device(sourceId = source.id, name = ""))) })
-        if (ha) LinkButton("发现实体", { open(DevicesEditor.Discover(source)) }, enabled = source.enabled)
+        LinkButton("添加设备", { open(DeviceEditor(DeviceEditor.Page.NEW_DEVICE, source.id)) })
+        if (ha) LinkButton("发现实体", { open(DeviceEditor(DeviceEditor.Page.DISCOVER, source.id)) }, enabled = source.enabled)
     }
 }
 
@@ -560,26 +491,20 @@ private fun DeviceSummary(
     status: String,
     collapsed: Boolean,
     onCollapse: (Boolean) -> Unit,
-    open: (DevicesEditor) -> Unit,
+    open: (DeviceEditor) -> Unit,
 ) {
     ManageCard(
         name = device.name,
         summary = { DeviceHint(status) },
         enabled = device.enabled,
         onToggle = { value -> hub.edit { old -> old.copy(devices = old.devices.map { if (it.id == device.id) it.copy(enabled = value) else it }) } },
-        onEdit = { open(DevicesEditor.UnitDetails(device)) },
+        onEdit = { open(DeviceEditor(DeviceEditor.Page.DEVICE, device.id)) },
         modifier = Modifier.padding(start = 8.dp),
         collapsed = collapsed,
         onCollapse = onCollapse,
     ) {
-        LinkButton(
-            text = "添加数据点",
-            onClick = {
-                val point = Point(deviceId = device.id, name = "", topic = "", path = if (protocol == Protocol.HA) "state" else "")
-                open(DevicesEditor.Mapping(point, protocol))
-            },
-        )
-        if (protocol == Protocol.MQTT) LinkButton("样本导入", { open(DevicesEditor.Sample(device)) })
+        LinkButton("添加数据点", { open(DeviceEditor(DeviceEditor.Page.NEW_POINT, device.id)) })
+        if (protocol == Protocol.MQTT) LinkButton("样本导入", { open(DeviceEditor(DeviceEditor.Page.SAMPLE, device.id)) })
     }
 }
 
@@ -594,7 +519,7 @@ private fun PointSummary(
     now: State<Long>,
     collapsed: Boolean,
     onCollapse: (Boolean) -> Unit,
-    open: (DevicesEditor) -> Unit,
+    open: (DeviceEditor) -> Unit,
 ) {
     val status =
         when {
@@ -608,7 +533,7 @@ private fun PointSummary(
         name = point.name,
         enabled = point.enabled,
         onToggle = { value -> hub.edit { old -> old.copy(points = old.points.map { if (it.id == point.id) it.copy(enabled = value) else it }) } },
-        onEdit = { open(DevicesEditor.Mapping(point, source.protocol)) },
+        onEdit = { open(DeviceEditor(DeviceEditor.Page.POINT, point.id)) },
         collapsed = collapsed,
         onCollapse = onCollapse,
         modifier = Modifier.padding(start = 16.dp),
@@ -640,6 +565,6 @@ private fun PointSummary(
             DeviceHint("${point.topic} · ${point.path.ifEmpty { "纯文本" }} · ${if (point.writable) "可控制" else "只读"}")
         },
     ) {
-        LinkButton("添加到仪表盘", { open(DevicesEditor.AddTile(point)) })
+        LinkButton("添加到仪表盘", { open(DeviceEditor(DeviceEditor.Page.ADD_TILE, point.id)) })
     }
 }

@@ -26,7 +26,7 @@ import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.extended.*
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
-private enum class BoardAction { MANAGE, CREATE, RENAME, DELETE, ADD, TILE, REMOVE_TILE }
+private enum class BoardAction { MANAGE, CREATE, RENAME, DELETE, ADD }
 
 @Composable
 fun BoardsPage(
@@ -34,6 +34,7 @@ fun BoardsPage(
     bottomSpace: Dp,
     onDevices: () -> Unit,
     onConnect: (Protocol) -> Unit,
+    onEditTile: (String, String?) -> Unit,
     onTransfer: () -> Unit,
     onVideo: () -> Unit,
     onHistory: (String) -> Unit,
@@ -51,10 +52,10 @@ fun BoardsPage(
     }
     var editing by rememberSaveable(board.id) { mutableStateOf(false) }
     var action by rememberSaveable(board.id) { mutableStateOf<BoardAction?>(null) }
-    var tileId by rememberSaveable(board.id) { mutableStateOf<String?>(null) }
     var continuous by remember(settings) { mutableStateOf(settings.getBoolean("slider_continuous_update", false)) }
     val links = hub.links.collectAsStateWithLifecycle()
     val empty = board.tiles.isEmpty()
+    LaunchedEffect(empty) { if (empty) editing = false }
     val grid = key(board.id, empty) { rememberLazyGridState() }
     val pastOverview by remember(grid) { derivedStateOf { grid.firstVisibleItemIndex > 0 } }
 
@@ -65,8 +66,8 @@ fun BoardsPage(
     }
 
     fun editTile(id: String?) {
-        tileId = id
-        action = BoardAction.TILE
+        action = null
+        onEditTile(board.id, id)
     }
 
     val manage = { action = BoardAction.MANAGE }
@@ -145,7 +146,6 @@ fun BoardsPage(
         }
     }
 
-    val tile = tileId?.let { id -> board.tiles.find { it.id == id } }
     when (action) {
         BoardAction.ADD -> {
             AppSheet(title = "添加到${board.name}", onDismissRequest = dismiss, insideMargin = DpSize(16.dp, 0.dp)) {
@@ -197,34 +197,6 @@ fun BoardsPage(
                     hub.config.value.boards
                         .first()
                         .id
-                dismiss()
-            }
-        }
-
-        BoardAction.TILE -> {
-            TileEditor(
-                workspace = workspace,
-                existing = tile,
-                onDismiss = dismiss,
-                onDelete = { action = BoardAction.REMOVE_TILE },
-                onDevices = {
-                    dismiss()
-                    onDevices()
-                },
-            ) { saved ->
-                changeTiles { tiles -> if (tile == null) tiles + saved else tiles.map { if (it.id == saved.id) saved else it } }
-                dismiss()
-            }
-        }
-
-        BoardAction.REMOVE_TILE -> {
-            ConfirmRemoval(
-                title = "删除这个控件？",
-                message = "仅从当前面板移除，不会删除数据点、历史、告警或其他面板中的控件。",
-                onDismiss = { action = BoardAction.TILE },
-            ) {
-                changeTiles { tiles -> tiles.filterNot { it.id == tileId } }
-                if (board.tiles.size == 1) editing = false
                 dismiss()
             }
         }
