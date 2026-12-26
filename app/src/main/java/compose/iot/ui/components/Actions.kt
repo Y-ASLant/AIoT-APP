@@ -65,7 +65,7 @@ internal fun ChoicePill(
         onClick = onClick,
         modifier = modifier.semantics { this.selected = selected },
         enabled = enabled,
-        cornerRadius = 24.dp,
+        cornerRadius = 10.dp,
         minHeight = 40.dp,
         insideMargin = PaddingValues(horizontal = 14.dp, vertical = 9.dp),
         colors = if (selected) ButtonDefaults.textButtonColorsPrimary() else ButtonDefaults.textButtonColors(),

@@ -21,6 +21,7 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -35,6 +36,8 @@ import compose.iot.ui.design.AppButton
 import compose.iot.ui.design.AppCard
 import compose.iot.ui.design.AppTabs
 import compose.iot.ui.design.AppTextField
+import compose.iot.ui.design.EntryIcon
+import compose.iot.ui.design.SectionHeading
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -43,6 +46,10 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import top.yukonga.miuix.kmp.basic.*
+import top.yukonga.miuix.kmp.icon.MiuixIcons
+import top.yukonga.miuix.kmp.icon.extended.FileDownloads
+import top.yukonga.miuix.kmp.icon.extended.Recent
+import top.yukonga.miuix.kmp.icon.extended.Settings
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import java.io.IOException
 import java.math.BigDecimal
@@ -108,7 +115,7 @@ fun HistoryPage(
     val point = config.points.firstOrNull { it.id == pointId }
     if (point == null) {
         AppCard(Modifier.fillMaxWidth().padding(16.dp)) {
-            BasicComponent(title = "找不到该数据点")
+            BasicComponent(title = "找不到该数据点", startAction = { EntryIcon(MiuixIcons.Recent) })
         }
         return
     }
@@ -157,16 +164,29 @@ fun HistoryPage(
                 tabs = rangeLabels,
                 selectedTabIndex = range.ordinal,
                 onTabSelected = { range = HistoryRange.entries[it] },
-                minWidth = 58.dp * scale,
-                height = 22.dp + 24.dp * scale,
+                minWidth = 66.dp * scale,
             )
         }
         item(key = "summary") {
             AppCard(Modifier.fillMaxWidth()) {
                 when {
-                    series == null -> LinearProgressIndicator(Modifier.fillMaxWidth().padding(16.dp))
-                    series.samples.isEmpty() -> BasicComponent(title = "所选范围内暂无记录")
-                    else -> HistorySummary(series, point)
+                    series == null -> {
+                        LinearProgressIndicator(Modifier.fillMaxWidth().padding(16.dp))
+                    }
+
+                    series.samples.isEmpty() -> {
+                        BasicComponent(
+                            title = if (range == HistoryRange.ALL) "暂无历史记录" else "近${range.label}无记录",
+                            startAction = { EntryIcon(MiuixIcons.Recent) },
+                            bottomAction = {
+                                if (range != HistoryRange.ALL) LinkButton("查看全部时段", onClick = { range = HistoryRange.ALL })
+                            },
+                        )
+                    }
+
+                    else -> {
+                        HistorySummary(series, point)
+                    }
                 }
             }
         }
@@ -175,21 +195,21 @@ fun HistoryPage(
                 AppArrowPreference(
                     title = "保留设置",
                     summary = "所有数据点 · ${config.historyDays} 天 · 每点最多 ${config.historyLimit} 条",
+                    startAction = { EntryIcon(MiuixIcons.Settings) },
                     onClick = { retention = true },
                 )
-                HorizontalDivider(Modifier.padding(horizontal = 16.dp))
-                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    FlowRow(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                        itemVerticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        AppButton(
-                            enabled = hasRecords,
-                            colors = ButtonDefaults.buttonColorsPrimary(),
-                            onClick = {
-                                if (series != null) {
+                if (series != null && hasRecords) {
+                    HorizontalDivider(Modifier.padding(horizontal = 16.dp))
+                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FlowRow(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                            itemVerticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            AppButton(
+                                colors = ButtonDefaults.buttonColorsPrimary(),
+                                onClick = {
                                     export.pending = point to series.samples
                                     try {
                                         picker.launch("AIoT-${System.currentTimeMillis()}.csv")
@@ -197,23 +217,21 @@ fun HistoryPage(
                                         export.pending = null
                                         hub.notify("无法打开文件选择器")
                                     }
-                                }
-                            },
-                        ) { Text("导出 CSV") }
-                        LinkButton("清除历史", onClick = { clear = true }, enabled = hasRecords, destructive = true)
+                                },
+                            ) {
+                                Icon(MiuixIcons.FileDownloads, null, Modifier.size(20.dp))
+                                Spacer(Modifier.width(8.dp))
+                                Text("导出 CSV")
+                            }
+                            LinkButton("清除全部历史", onClick = { clear = true }, destructive = true)
+                        }
+                        DeviceHint("仅导出当前范围，CSV 为明文，请妥善保管。")
                     }
-                    DeviceHint("CSV 仅包含所选范围内的记录，明文保存，请妥善保管。")
                 }
             }
         }
         if (series != null && hasRecords) {
-            item(key = "details") {
-                SmallTitle(
-                    text = "明细 · 由新到旧",
-                    modifier = Modifier.semantics { heading() },
-                    insideMargin = PaddingValues(horizontal = 4.dp),
-                )
-            }
+            item(key = "details") { SectionHeading("记录明细 · 由新到旧") }
             items(series.samples, contentType = { "reading" }) { sample ->
                 val timestamp =
                     remember(sample.time, formatter) {
@@ -232,7 +250,7 @@ fun HistoryPage(
                                 style = MiuixTheme.textStyles.footnote1,
                                 color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                             )
-                            Text(sample.value + point.unit, Modifier.weight(1f), textAlign = TextAlign.End)
+                            Text(sample.value + point.unit, Modifier.weight(1f), textAlign = TextAlign.End, style = MiuixTheme.textStyles.headline2)
                         }
                     }
                 }
@@ -268,7 +286,22 @@ private fun HistorySummary(
     point: Point,
 ) {
     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text("共 ${series.samples.size} 条 · ${series.count} 条数值", style = MiuixTheme.textStyles.headline1)
+        FlowRow(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+            itemVerticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text("最新记录", style = MiuixTheme.textStyles.body2)
+            DeviceHint("共 ${series.samples.size} 条 · 数值 ${series.count} 条")
+        }
+        Text(
+            series.samples.first().value + point.unit,
+            style = MiuixTheme.textStyles.title3,
+            color = MiuixTheme.colorScheme.primary,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+        )
         if (series.count > 0) {
             HistoryChart(series, point.staleSeconds, Modifier.height(176.dp))
             val average =
@@ -278,14 +311,14 @@ private fun HistorySummary(
                 }
             FlowRow(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(16.dp),
+                horizontalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterHorizontally),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 Statistic("最小值", "${series.minimum}${point.unit}")
                 Statistic("最大值", "${series.maximum}${point.unit}")
                 Statistic("平均值", average + point.unit)
             }
-            DeviceHint("仅统计数值，非数值及间隔超过 ${point.staleSeconds} 秒处断线。")
+            DeviceHint("非数值或间隔超过 ${point.staleSeconds} 秒时断线。")
         }
     }
 }
@@ -297,7 +330,7 @@ private fun Statistic(
 ) {
     Column {
         Text(label, style = MiuixTheme.textStyles.footnote1, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
-        Text(value, style = MiuixTheme.textStyles.headline1, color = MiuixTheme.colorScheme.primary)
+        Text(value, style = MiuixTheme.textStyles.headline1)
     }
 }
 
@@ -324,20 +357,20 @@ private fun RetentionDialog(
         AppTextField(
             value = days,
             onValueChange = { days = it },
-            label = "保留天数",
+            label = "保留天数（1–3650）",
             modifier = Modifier.fillMaxWidth().semantics { if (!validDays) error("保留天数应为 1–3650") },
             singleLine = true,
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
         )
-        DeviceHint("保留天数应为 1–3650。", error = !validDays)
+        if (!validDays) DeviceHint("保留天数应为 1–3650。", error = true)
         AppTextField(
             value = limit,
             onValueChange = { limit = it },
-            label = "每点记录上限",
+            label = "每点记录上限（1–100000）",
             modifier = Modifier.fillMaxWidth().semantics { if (!validLimit) error("每点记录上限应为 1–100000") },
             singleLine = true,
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
         )
-        DeviceHint("每点记录上限应为 1–100000。", error = !validLimit)
+        if (!validLimit) DeviceHint("每点记录上限应为 1–100000。", error = true)
     }
 }

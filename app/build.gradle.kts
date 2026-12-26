@@ -144,8 +144,6 @@ dependencies {
     implementation(libs.androidx.ui.graphics)
     implementation(libs.androidx.animation)
     implementation(libs.androidx.foundation)
-    implementation(libs.androidx.material.icons.core)
-    implementation(libs.androidx.material3)
     implementation(libs.miuix.blur)
     implementation(libs.miuix.ui)
     implementation(libs.miuix.icons)

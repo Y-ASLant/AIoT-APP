@@ -2,9 +2,13 @@ package compose.iot.ui.components
 
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
@@ -19,19 +23,41 @@ fun SensorCardContent(
     value: String?,
     unitSuffix: String,
 ) {
-    val waiting = value == null || value == "unknown"
+    val styles = MiuixTheme.textStyles
+    val summary = MiuixTheme.colorScheme.onSurfaceVariantSummary
+    if (value == null || value == "unknown") {
+        Text(
+            if (value == null) "等待数据" else "状态未知",
+            style = styles.body1,
+            color = summary,
+        )
+        return
+    }
+
+    val unitSize = styles.body2.fontSize
+    val reading =
+        remember(value, unitSuffix, summary, unitSize) {
+            buildAnnotatedString {
+                append(value)
+                if (unitSuffix.isNotBlank()) {
+                    withStyle(SpanStyle(color = summary, fontSize = unitSize, fontWeight = FontWeight.Normal)) {
+                        append(" ")
+                        append(unitSuffix)
+                    }
+                }
+            }
+        }
     Text(
-        text =
-            when (value) {
-                null -> "等待数据…"
-                "unknown" -> "状态未知"
-                else -> "$value$unitSuffix"
-            },
+        text = reading,
         modifier = Modifier.fillMaxWidth(),
-        textAlign = TextAlign.Center,
         maxLines = 3,
         overflow = TextOverflow.Ellipsis,
-        style = if (waiting) MiuixTheme.textStyles.body1 else MiuixTheme.textStyles.title2,
-        color = if (waiting) MiuixTheme.colorScheme.onSurfaceVariantSummary else MiuixTheme.colorScheme.onSurface,
+        style =
+            when {
+                value.length <= 5 -> styles.title1
+                value.length <= 9 -> styles.title2
+                else -> styles.headline1
+            },
+        fontWeight = FontWeight.SemiBold,
     )
 }

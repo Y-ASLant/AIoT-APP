@@ -9,11 +9,6 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
-import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -44,13 +39,15 @@ import compose.iot.ui.theme.LocalEffectsSupported
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+import top.yukonga.miuix.kmp.basic.Icon
+import top.yukonga.miuix.kmp.basic.NavigationBar
+import top.yukonga.miuix.kmp.basic.NavigationBarDefaults
+import top.yukonga.miuix.kmp.basic.NavigationBarItem
+import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.blur.LayerBackdrop
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import kotlin.math.abs
 import kotlin.math.roundToInt
-import top.yukonga.miuix.kmp.basic.NavigationBar as MiNavigationBar
-import top.yukonga.miuix.kmp.basic.NavigationBarDefaults as MiNavigationBarDefaults
-import top.yukonga.miuix.kmp.basic.NavigationBarItem as MiNavigationBarItem
 
 @Composable
 internal fun AppDock(
@@ -61,16 +58,14 @@ internal fun AppDock(
     preview: Boolean = false,
 ) {
     val appearance = LocalAppearance.current
-    val mi = appearance.miuix
     val source = if (appearance.blur && LocalEffectsSupported.current) backdrop else null
     val floating = appearance.floating
     val liquid = floating && appearance.glass && source != null
     val dark = isSystemInDarkTheme()
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
-    val colors = MaterialTheme.colorScheme
-    val surface = if (mi) MiuixTheme.colorScheme.surfaceContainer else colors.surfaceContainer
+    val colors = MiuixTheme.colorScheme
     val tint =
-        surface.copy(
+        colors.surfaceContainer.copy(
             alpha =
                 when {
                     source == null -> 1f
@@ -96,38 +91,25 @@ internal fun AppDock(
                     .dockSurface(source, RectangleShape, tint)
                     .then(bottom)
                     .dockGestures(null, rtl, current, select)
-            if (mi) {
-                val itemColors =
-                    MiNavigationBarDefaults.navigationBarItemColors(
-                        unselectedContentColor = MiuixTheme.colorScheme.onSurface,
-                        selectedContentColor = MiuixTheme.colorScheme.primary,
+            val itemColors =
+                NavigationBarDefaults.navigationBarItemColors(
+                    unselectedContentColor = colors.onSurface,
+                    selectedContentColor = colors.primary,
+                )
+            NavigationBar(
+                modifier = bar,
+                color = Color.Transparent,
+                showDivider = false,
+                defaultWindowInsetsPadding = false,
+            ) {
+                Tab.entries.forEach { tab ->
+                    NavigationBarItem(
+                        selected = selected == tab,
+                        onClick = { select.value(tab) },
+                        icon = tab.icon,
+                        label = tab.label,
+                        colors = itemColors,
                     )
-                MiNavigationBar(
-                    modifier = bar,
-                    color = Color.Transparent,
-                    showDivider = false,
-                    defaultWindowInsetsPadding = false,
-                ) {
-                    Tab.entries.forEach { tab ->
-                        MiNavigationBarItem(
-                            selected = selected == tab,
-                            onClick = { select.value(tab) },
-                            icon = tab.icon,
-                            label = tab.label,
-                            colors = itemColors,
-                        )
-                    }
-                }
-            } else {
-                NavigationBar(modifier = bar, containerColor = Color.Transparent, windowInsets = WindowInsets(0)) {
-                    Tab.entries.forEach { tab ->
-                        NavigationBarItem(
-                            selected = selected == tab,
-                            onClick = { select.value(tab) },
-                            icon = { Icon(tab.icon, contentDescription = null) },
-                            label = { Text(tab.label, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                        )
-                    }
                 }
             }
             return@Box
@@ -147,10 +129,9 @@ internal fun AppDock(
             }
         val labelHeight = with(LocalDensity.current) { 14.sp.toDp() }
         val maxSlot = maxOf(76.dp, with(LocalDensity.current) { 33.sp.toDp() } + 16.dp)
-        val primary = if (mi) MiuixTheme.colorScheme.primary else colors.primary
-        val normalInk = if (mi) MiuixTheme.colorScheme.onSurface else colors.onSurface
-        val accentInk = primary.copy(alpha = if (source == null) .87f else .68f).compositeOver(normalInk)
-        val idle = if (source != null) normalInk.copy(.10f) else primary.copy(if (mi) .12f else .16f)
+        val normalInk = colors.onSurface
+        val accentInk = colors.primary.copy(alpha = if (source == null) 1f else .82f).compositeOver(normalInk)
+        val idle = if (source != null) normalInk.copy(.10f) else colors.tertiaryContainer
         val edge =
             if (liquid) {
                 val rim =
@@ -238,8 +219,7 @@ internal fun AppDock(
                                     indication = null,
                                     role = Role.Tab,
                                     onClick = { select.value(tab) },
-                                )
-                                .graphicsLayer {
+                                ).graphicsLayer {
                                     val overlap = (1f - abs(motion.position - tab.ordinal)).coerceAtLeast(0f)
                                     val s = 1f + overlap * motion.pressure * if (liquid) .20f else .055f
                                     scaleX = s
@@ -252,7 +232,7 @@ internal fun AppDock(
                             Text(
                                 tab.label,
                                 color = normalInk,
-                                style = MaterialTheme.typography.labelSmall,
+                                style = MiuixTheme.textStyles.footnote2,
                                 fontSize = 11.sp,
                                 lineHeight = 14.sp,
                                 maxLines = 1,

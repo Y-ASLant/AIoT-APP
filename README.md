@@ -1,6 +1,6 @@
 # AIoT-APP 2.0
 
-基于 Kotlin 和 Jetpack Compose 的智能家居控制面板，支持 Android 8.0 及以上。可在「设置 → 主题设置」切换 [MIUIX](https://github.com/compose-miuix-ui/miuix) 和 Material 3 Expressive。
+基于 Kotlin、Jetpack Compose 和 [Miuix](https://github.com/compose-miuix-ui/miuix) 的智能家居控制面板，支持 Android 8.0 及以上。
 
 ## 快速上手
 

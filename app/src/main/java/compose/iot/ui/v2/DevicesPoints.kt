@@ -7,7 +7,6 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import compose.iot.core.*
-import compose.iot.ui.components.ConnectionSwitchCard
 import compose.iot.ui.components.ControlPicker
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -82,12 +81,15 @@ internal fun PointTileForm(
         save = {
             val tile = Tile(pointId = point.id, control = control)
             hub.edit { it.addDeviceTiles(board.id, listOf(tile)) }
+            hub.notify("已添加到「${board.name}」")
             close()
         },
     ) {
         Text(point.name, style = MiuixTheme.textStyles.headline2)
         val boards = remember(workspace.boards) { workspace.boards.map { it.name } }
         DeviceChoice("仪表盘", board.name, boards) { board = workspace.boards[it] }
+        val existing = remember(board, point.id) { board.tiles.count { it.pointId == point.id } }
+        if (existing > 0) DeviceHint("此仪表盘已有 $existing 个控件使用该数据点，添加后会保留原控件。")
         ControlPicker(controls, control) { control = it }
         if (!point.writable) DeviceHint("当前为只读数据点，可在数据点设置中启用控制。")
     }
@@ -247,13 +249,14 @@ internal fun PointForm(
     val parsed = remember(point, sample) { preview(point, sample) }
     val error =
         when {
-            point == null -> "请检查倍率、偏移、精度、范围、步长和过期时间的数字格式。"
+            point == null -> "请检查「数值与有效期」中的数字格式。"
+            point.name.isBlank() -> "请填写数据点名称。"
             ha && !validEntityId(point.topic) -> "请输入小写的实体 ID，例如 sensor.temperature。"
             ha && point.writable && point.commandTopic.isNotEmpty() && !validEntityId(point.commandTopic) -> "请输入有效的控制实体 ID。"
             ha && point.writable && point.haControls().isEmpty() -> "此实体不支持控制，请指定控制实体或改为只读。"
             protocol == Protocol.MQTT && !validTopic(point.topic) -> "状态主题不能为空或包含通配符。"
             point.writable && point.onValue == point.offValue -> "开启值与关闭值不能相同。"
-            else -> validatePoint(point) ?: parsed.error
+            else -> validatePoint(point) ?: parsed.error?.let { "样本预览失败：$it 请修正或清空样本。" }
         }
     val controls = remember(point, protocol) { (point ?: draft).controls(protocol) }
     var control by remember(controls) { mutableStateOf(controls.first()) }
@@ -271,10 +274,19 @@ internal fun PointForm(
                         if (boardId == null) next else next.addDeviceTiles(boardId, listOf(Tile(pointId = point.id, control = control)))
                     }
                 }
+                val message =
+                    when {
+                        editing -> "数据点已更新"
+                        boardId == null -> "已添加数据点"
+                        else -> "已添加数据点和仪表盘控件"
+                    }
+                hub.notify(message)
                 close()
             }
         },
     ) {
+        val device = remember(workspace.devices, initial.deviceId) { workspace.devices.first { it.id == initial.deviceId } }
+        DeviceHint("设备：${device.name}")
         DeviceField("数据点名称", draft.name, { draft = draft.copy(name = it) }, placeholder = "例如：温度")
         DeviceField(
             if (ha) "HA 实体 ID" else "状态主题（订阅 Topic）",
@@ -293,27 +305,36 @@ internal fun PointForm(
         DeviceField("状态字段或 JSONPath", draft.path, { draft = draft.copy(path = it) })
         DeviceHint(if (ha) "通常为 state；亮度用 $.attributes.brightness（0–255），风扇转速用 $.attributes.percentage（0–100）。" else "留空读取纯文本；填写 temperature 读取字段，或用 $.data[0].temperature 读取嵌套值。")
         DeviceField("单位（可选）", draft.unit, { draft = draft.copy(unit = it) }, placeholder = "°C")
-        NumberFields(numbers) { numbers = it }
-        DeviceField("样本预览（可选，不保存）", sample, { sample = it }, multiline = true, placeholder = if (ha) "{\"state\":\"26.5\"}" else "{\"temperature\":26.5}")
-        parsed.result?.let {
-            Text(
-                "预览：$it",
-                style = MiuixTheme.textStyles.headline2,
-                color = MiuixTheme.colorScheme.primary,
-                maxLines = 6,
-                overflow = TextOverflow.Ellipsis,
-            )
+        DeviceOptions("数值与有效期", initiallyExpanded = editing) {
+            NumberFields(numbers) { numbers = it }
         }
-        parsed.error?.let { DeviceHint("预览失败：$it 请修正或清空样本。", error = true) }
-        ConnectionSwitchCard("允许控制", "开启后可绑定开关、按钮等控件，实际状态以设备回报为准。", draft.writable) {
+        DeviceOptions("样本预览") {
+            DeviceField("上报样本（不保存）", sample, { sample = it }, multiline = true, placeholder = if (ha) "{\"state\":\"26.5\"}" else "{\"temperature\":26.5}")
+            parsed.result?.let {
+                Text(
+                    "预览：$it",
+                    style = MiuixTheme.textStyles.headline2,
+                    color = MiuixTheme.colorScheme.primary,
+                    maxLines = 6,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+        DeviceToggle("允许控制", "开启后可绑定开关、按钮等控件，实际状态以设备回报为准。", draft.writable) {
             draft = draft.copy(writable = it)
         }
         if (draft.writable) {
             CommandFields(draft, protocol) { draft = it }
             DeviceField("下拉选项（每行一个值）", options, { options = it }, multiline = true)
         }
-        ConnectionSwitchCard("启用数据点", "停用后暂停更新和控制。", draft.enabled) { draft = draft.copy(enabled = it) }
-        if (!editing) {
+        DeviceToggle("启用数据点", "停用后暂停更新和控制。", draft.enabled) { draft = draft.copy(enabled = it) }
+        if (editing) {
+            DeleteDeviceItem("数据点", initial.name, "及其历史、关联控件和告警") {
+                hub.edit { old -> old.copy(points = old.points.filterNot { it.id == initial.id }) }
+                hub.notify("已删除数据点")
+                close()
+            }
+        } else {
             TargetBoard(workspace.boards, boardId) { boardId = it }
             if (boardId != null) ControlPicker(controls, control) { control = it }
         }

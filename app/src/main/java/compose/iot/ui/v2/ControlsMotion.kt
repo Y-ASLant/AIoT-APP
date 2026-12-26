@@ -1,15 +1,15 @@
 package compose.iot.ui.v2
 
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.*
+import androidx.compose.ui.AbsoluteAlignment
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
@@ -18,11 +18,16 @@ import androidx.compose.ui.semantics.*
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import compose.iot.core.Control
+import compose.iot.ui.design.themeCardRadius
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.icon.MiuixIcons
+import top.yukonga.miuix.kmp.icon.extended.ChevronForward
+import top.yukonga.miuix.kmp.squircle.squircleSurface
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -164,8 +169,8 @@ internal fun MotionPad(
                             if (abs(x) > 1f || abs(y) > 1f) break
                             session.move(padVector(x, y, directional))
                             val event = awaitPointerEvent()
-                            val change = event.changes.firstOrNull { it.id == first.id } ?: break
-                            if (change.isConsumed || !change.pressed) break
+                            val change = event.changes.singleOrNull() ?: break
+                            if (change.id != first.id || change.isConsumed || !change.pressed) break
                             change.consume()
                             position = change.position
                         }
@@ -178,10 +183,14 @@ internal fun MotionPad(
         } else {
             Modifier
         }
-    Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+    Column(
+        Modifier.fillMaxWidth(),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
         Box(
             Modifier
-                .widthIn(max = 216.dp)
+                .widthIn(max = 192.dp)
                 .fillMaxWidth()
                 .aspectRatio(1f)
                 .alpha(if (active) 1f else 0.5f)
@@ -206,20 +215,21 @@ internal fun MotionPad(
                 },
         ) {
             if (directional) {
-                DirectionKey("上", session.vector == up, Alignment.TopCenter)
-                DirectionKey("下", session.vector == down, Alignment.BottomCenter)
-                DirectionKey("左", session.vector == left, Alignment.CenterStart)
-                DirectionKey("右", session.vector == right, Alignment.CenterEnd)
-                DirectionKey("停", session.vector == Offset.Zero, Alignment.Center)
+                DirectionKey(Alignment.TopCenter, session.vector == up, -90f)
+                DirectionKey(Alignment.BottomCenter, session.vector == down, 90f)
+                DirectionKey(AbsoluteAlignment.CenterLeft, session.vector == left, 180f)
+                DirectionKey(AbsoluteAlignment.CenterRight, session.vector == right, 0f)
+                DirectionKey(Alignment.Center, session.vector == Offset.Zero)
             } else {
                 val track = MiuixTheme.colorScheme.secondaryContainer
-                val rim = MiuixTheme.colorScheme.onSurfaceVariantSummary
+                val rim = MiuixTheme.colorScheme.outline
                 val knob = MiuixTheme.colorScheme.primary
                 Canvas(Modifier.matchParentSize()) {
                     drawCircle(track)
-                    drawCircle(rim, style = Stroke(1.dp.toPx()))
-                    drawLine(rim, Offset(0f, center.y), Offset(size.width, center.y))
-                    drawLine(rim, Offset(center.x, 0f), Offset(center.x, size.height))
+                    val line = 1.dp.toPx()
+                    drawCircle(rim, radius = size.width / 2 - line / 2, style = Stroke(line))
+                    drawLine(rim, Offset(0f, center.y), Offset(size.width, center.y), line)
+                    drawLine(rim, Offset(center.x, 0f), Offset(center.x, size.height), line)
                     val delta = Offset(session.vector.x, -session.vector.y) * (size.width * 0.35f)
                     drawCircle(knob, radius = size.width * 0.14f, center = center + delta)
                 }
@@ -231,22 +241,24 @@ internal fun MotionPad(
 
 @Composable
 private fun BoxScope.DirectionKey(
-    label: String,
-    selected: Boolean,
     alignment: Alignment,
+    selected: Boolean,
+    rotation: Float? = null,
 ) {
+    val colors = MiuixTheme.colorScheme
+    val tint = if (selected) colors.onPrimary else colors.onSecondaryContainer
     Box(
         Modifier
             .align(alignment)
             .fillMaxSize(1f / 3f)
             .padding(2.dp)
-            .background(if (selected) MiuixTheme.colorScheme.primary else MiuixTheme.colorScheme.secondaryContainer, CircleShape),
+            .squircleSurface(if (selected) colors.primary else colors.secondaryContainer, themeCardRadius),
         contentAlignment = Alignment.Center,
     ) {
-        Text(
-            label,
-            color = if (selected) MiuixTheme.colorScheme.onPrimary else MiuixTheme.colorScheme.onSecondaryContainer,
-            style = MiuixTheme.textStyles.headline2,
-        )
+        if (rotation == null) {
+            Text("停", color = tint, style = MiuixTheme.textStyles.headline2)
+        } else {
+            Icon(MiuixIcons.ChevronForward, null, Modifier.size(22.dp).rotate(rotation), tint = tint)
+        }
     }
 }

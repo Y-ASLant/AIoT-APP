@@ -3,38 +3,50 @@ package compose.iot.ui.v2
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material.icons.filled.KeyboardArrowDown
-import androidx.compose.material.icons.filled.KeyboardArrowUp
-import androidx.compose.material.icons.filled.Search
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.snapshots.SnapshotStateMap
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import compose.iot.R
 import compose.iot.core.*
 import compose.iot.ui.components.LinkButton
 import compose.iot.ui.design.AppButton
 import compose.iot.ui.design.AppCard
 import compose.iot.ui.design.AppEntry
+import compose.iot.ui.design.AppSheet
 import compose.iot.ui.design.AppSwitch
+import compose.iot.ui.design.AppTabs
 import compose.iot.ui.design.AppTextField
-import compose.iot.ui.theme.page.SettingsHeading
+import compose.iot.ui.design.SectionHeading
+import compose.iot.ui.design.StatusDot
 import top.yukonga.miuix.kmp.basic.*
+import top.yukonga.miuix.kmp.icon.MiuixIcons
+import top.yukonga.miuix.kmp.icon.extended.Add
+import top.yukonga.miuix.kmp.icon.extended.ChevronForward
+import top.yukonga.miuix.kmp.icon.extended.Close
+import top.yukonga.miuix.kmp.icon.extended.Home
+import top.yukonga.miuix.kmp.icon.extended.Import
+import top.yukonga.miuix.kmp.icon.extended.Search
 import top.yukonga.miuix.kmp.theme.MiuixTheme
+import top.yukonga.miuix.kmp.icon.extended.Link as LinkIcon
 
 private sealed interface DevicesEditor {
+    data object Picker : DevicesEditor
+
     data class Server(
         val source: Source,
     ) : DevicesEditor
@@ -61,145 +73,279 @@ private sealed interface DevicesEditor {
     ) : DevicesEditor
 }
 
+private enum class SourceFilter(
+    val label: String,
+) {
+    ALL("全部"),
+    ONLINE("在线"),
+    DISCONNECTED("未连接"),
+    DISABLED("已停用"),
+}
+
+private fun Source.status(link: Link?): SourceFilter =
+    when {
+        !enabled -> SourceFilter.DISABLED
+        link == Link.CONNECTED -> SourceFilter.ONLINE
+        else -> SourceFilter.DISCONNECTED
+    }
+
 private data class DeviceBranch(
     val device: Device,
     val points: List<Point>,
+    val visible: List<Point>,
 )
 
 private data class SourceBranch(
     val source: Source,
+    val deviceCount: Int,
     val devices: List<DeviceBranch>,
 )
 
-private fun Workspace.branches(query: String): List<SourceBranch> {
+private fun Workspace.branches(): List<SourceBranch> {
     val byDevice = points.groupBy { it.deviceId }
     val bySource = devices.groupBy { it.sourceId }
-
-    fun String.matchesQuery() = contains(query, ignoreCase = true)
     return sources
-        .mapNotNull { source ->
-            val showAll = source.name.matchesQuery() || source.group.matchesQuery() || source.url.matchesQuery()
+        .map { source ->
             val children =
                 bySource[source.id]
                     .orEmpty()
-                    .mapNotNull { device ->
-                        val all = byDevice[device.id].orEmpty()
-                        val showDevice = showAll || device.name.matchesQuery() || device.group.matchesQuery()
-                        val matches =
-                            if (showDevice) {
-                                all
-                            } else {
-                                all.filter {
-                                    it.name.matchesQuery() || it.topic.matchesQuery() || it.path.matchesQuery() || it.commandTopic.matchesQuery()
-                                }
-                            }
-                        if (showDevice || matches.isNotEmpty()) DeviceBranch(device, matches) else null
+                    .map { device ->
+                        val points = byDevice[device.id].orEmpty()
+                        DeviceBranch(device, points, points)
                     }.sortedBy { it.device.group }
-            if (showAll || children.isNotEmpty()) SourceBranch(source, children) else null
+            SourceBranch(source, children.size, children)
         }.sortedBy { it.source.group }
 }
+
+private fun List<SourceBranch>.matching(query: String): List<SourceBranch> {
+    if (query.isEmpty()) return this
+
+    fun String.matchesQuery() = contains(query, ignoreCase = true)
+    return mapNotNull { branch ->
+        val source = branch.source
+        if (source.name.matchesQuery() || source.group.matchesQuery() || source.url.matchesQuery()) return@mapNotNull branch
+        val children =
+            branch.devices.mapNotNull { child ->
+                if (child.device.name.matchesQuery() || child.device.group.matchesQuery()) {
+                    child
+                } else {
+                    val matches =
+                        child.points.filter {
+                            it.name.matchesQuery() || it.topic.matchesQuery() || it.path.matchesQuery() || it.commandTopic.matchesQuery()
+                        }
+                    if (matches.isEmpty()) null else child.copy(visible = matches)
+                }
+            }
+        if (children.isEmpty()) null else branch.copy(devices = children)
+    }
+}
+
+private val foldSaver =
+    listSaver<SnapshotStateMap<String, Boolean>, String>(
+        save = { folds -> folds.keys.toList() },
+        restore = { saved -> mutableStateMapOf<String, Boolean>().apply { saved.forEach { put(it, true) } } },
+    )
 
 @Composable
 fun DevicesPage(
     hub: Hub,
     bottomSpace: Dp,
     onTransfer: () -> Unit,
+    requestedProtocol: Protocol?,
+    onRequestHandled: () -> Unit,
 ) {
     val workspace by hub.config.collectAsStateWithLifecycle()
     val links by hub.links.collectAsStateWithLifecycle()
-    val readings by hub.readings.collectAsStateWithLifecycle()
+    val readings = hub.readings.collectAsStateWithLifecycle()
+    val now = hub.now.collectAsStateWithLifecycle()
     var editor by remember { mutableStateOf<DevicesEditor?>(null) }
     var query by rememberSaveable { mutableStateOf("") }
-    val collapsed = remember(query) { mutableStateMapOf<String, Boolean>() }
-    val branches = remember(workspace, query) { workspace.branches(query.trim()) }
-    val open: (DevicesEditor) -> Unit = { editor = it }
+    var filter by rememberSaveable { mutableStateOf(SourceFilter.ALL) }
+    val search = query.trim()
+    val folds = rememberSaveable(saver = foldSaver) { mutableStateMapOf<String, Boolean>() }
+    // Reveal matches without losing the user's previous tree position.
+    val collapsed = if (search.isEmpty()) folds else remember(search) { mutableStateMapOf<String, Boolean>() }
+    val tree = remember(workspace.sources, workspace.devices, workspace.points) { workspace.branches() }
+    val matches = remember(tree, search) { tree.matching(search) }
+    val branches =
+        remember(matches, links, filter) {
+            if (filter == SourceFilter.ALL) matches else matches.filter { it.source.status(links[it.source.id]) == filter }
+        }
+    val focus = LocalFocusManager.current
+    val open: (DevicesEditor) -> Unit = {
+        focus.clearFocus()
+        editor = it
+    }
+
+    fun setFolded(
+        key: String,
+        folded: Boolean,
+    ) {
+        if (folded) collapsed[key] = true else collapsed.remove(key)
+    }
+
+    fun resetFilters() {
+        query = ""
+        filter = SourceFilter.ALL
+    }
 
     fun newSource(protocol: Protocol) {
         open(DevicesEditor.Server(Source(name = "", protocol = protocol, url = if (protocol == Protocol.HA) "https://" else "ssl://", enabled = true)))
     }
 
+    LaunchedEffect(requestedProtocol) {
+        requestedProtocol?.let {
+            newSource(it)
+            onRequestHandled()
+        }
+    }
+    LaunchedEffect(workspace.sources.isEmpty()) {
+        if (workspace.sources.isEmpty()) {
+            resetFilters()
+            folds.clear()
+        }
+    }
+    val hasDevices = workspace.devices.isNotEmpty()
+    val grouped = remember(workspace.sources) { workspace.sources.any { it.group.isNotBlank() } }
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = bottomSpace + 16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        if (workspace.sources.isEmpty()) {
-            item(key = "connect") {
-                SourcePicker(onCreate = ::newSource, onTransfer = onTransfer)
-            }
-        } else {
+        if (workspace.sources.isNotEmpty()) {
             item(key = "overview") {
+                val online = workspace.sources.count { it.status(links[it.id]) == SourceFilter.ONLINE }
                 AppCard(modifier = Modifier.fillMaxWidth(), insideMargin = PaddingValues(16.dp)) {
                     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        DeviceHint("${workspace.sources.size} 个数据源 · ${workspace.devices.size} 台设备 · ${workspace.points.size} 个数据点")
-                        AppTextField(
-                            value = query,
-                            onValueChange = { query = it },
-                            label = "搜索分组、设备、数据点或主题",
-                            useLabelAsPlaceholder = true,
-                            singleLine = true,
-                            leadingIcon = {
-                                Icon(Icons.Default.Search, null, Modifier.padding(start = 12.dp), tint = MiuixTheme.colorScheme.onSurfaceVariantSummary)
-                            },
-                            trailingIcon = {
-                                if (query.isNotEmpty()) {
-                                    IconButton(onClick = { query = "" }) { Icon(Icons.Default.Close, "清空搜索") }
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    StatusDot(if (online > 0) MiuixTheme.colorScheme.primary else MiuixTheme.colorScheme.onSurfaceVariantSummary)
+                                    Text("$online / ${workspace.sources.size} 数据源在线", style = MiuixTheme.textStyles.headline1)
                                 }
-                            },
+                                DeviceHint("${workspace.devices.size} 台设备 · ${workspace.points.size} 个数据点")
+                            }
+                            if (hasDevices) {
+                                AppButton(
+                                    onClick = { open(DevicesEditor.Picker) },
+                                    colors = ButtonDefaults.buttonColorsPrimary(),
+                                    minHeight = 48.dp,
+                                    insideMargin = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                                ) {
+                                    Icon(MiuixIcons.Add, null, Modifier.size(20.dp))
+                                    Spacer(Modifier.width(4.dp))
+                                    Text("新增", style = MiuixTheme.textStyles.button)
+                                }
+                            }
+                        }
+                        DeviceSearch(query, { query = it }, "搜索分组、设备、数据点或主题", "搜索设备、数据点或主题")
+                        AppTabs(
+                            tabs = remember { SourceFilter.entries.map { it.label } },
+                            selectedTabIndex = filter.ordinal,
+                            onTabSelected = { filter = SourceFilter.entries[it] },
                         )
-                        if (branches.isEmpty()) DeviceHint("没有匹配项，请更换关键词。")
-                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            AppButton(onClick = { newSource(Protocol.MQTT) }) {
-                                Icon(Icons.Default.Add, null, Modifier.size(18.dp))
-                                Spacer(Modifier.width(4.dp))
-                                Text("添加 MQTT", style = MiuixTheme.textStyles.button)
-                            }
-                            AppButton(onClick = { newSource(Protocol.HA) }) {
-                                Icon(Icons.Default.Add, null, Modifier.size(18.dp))
-                                Spacer(Modifier.width(4.dp))
-                                Text("添加 HA", style = MiuixTheme.textStyles.button)
-                            }
+                        if (branches.isEmpty()) {
+                            DeviceHint(if (search.isEmpty()) "没有符合当前状态的数据源" else "没有匹配的设备或数据源")
+                            LinkButton("清除筛选", ::resetFilters)
                         }
                     }
                 }
             }
         }
-        branches.forEachIndexed { index, (source, devices) ->
+        branches.forEachIndexed { index, (source, deviceCount, devices) ->
             val link = links[source.id] ?: Link.DISABLED
-            if (index == 0 || branches[index - 1].source.group != source.group) {
-                item(key = "group:${source.group}") { GroupHeading(source.group.ifBlank { "未分组" }) }
+            if (grouped && (index == 0 || branches[index - 1].source.group != source.group)) {
+                item(key = "group:${source.group}") { SectionHeading(source.group.ifBlank { "未分组" }) }
             }
             val sourceKey = "server:${source.id}"
+            val sourceFolded = collapsed[sourceKey] == true
             item(key = sourceKey) {
-                SourceSummary(hub, source, link, collapsed[sourceKey] == true, { collapsed[sourceKey] = it }, open)
+                SourceSummary(hub, source, deviceCount, link, sourceFolded, { setFolded(sourceKey, it) }, open)
             }
-            if (collapsed[sourceKey] != true) {
-                devices.forEachIndexed { deviceIndex, (device, points) ->
+            if (!sourceFolded) {
+                devices.forEachIndexed { deviceIndex, (device, points, visible) ->
                     if (device.group.isNotBlank() && (deviceIndex == 0 || devices[deviceIndex - 1].device.group != device.group)) {
-                        item(key = "device-group:${source.id}:${device.group}") { GroupHeading(device.group) }
+                        item(key = "device-group:${source.id}:${device.group}") { SectionHeading(device.group, Modifier.padding(start = 8.dp)) }
                     }
                     val deviceKey = "device:${device.id}"
+                    val deviceFolded = collapsed[deviceKey] == true
                     item(key = deviceKey) {
-                        DeviceSummary(hub, device, source.protocol, collapsed[deviceKey] == true, { collapsed[deviceKey] = it }, open)
+                        val status by remember(device, source, link, points, readings, now) {
+                            derivedStateOf { deviceStatus(source, device, link, points, readings.value, now.value) }
+                        }
+                        val summary = if (points.isEmpty()) status else "${points.size} 个数据点 · $status"
+                        DeviceSummary(hub, device, source.protocol, summary, deviceFolded, { setFolded(deviceKey, it) }, open)
                     }
-                    if (collapsed[deviceKey] != true) {
-                        items(points, key = { "point:${it.id}" }) { point ->
-                            PointSummary(hub, point, source, device.enabled, link, readings[point.id], open)
+                    if (!deviceFolded) {
+                        items(visible, key = { "point:${it.id}" }) { point ->
+                            var folded by rememberSaveable(search) { mutableStateOf(search.isEmpty()) }
+                            PointSummary(hub, point, source, device.enabled, link, readings.value[point.id], now, folded, { folded = it }, open)
                         }
                     }
                 }
+            }
+        }
+        if (!hasDevices) {
+            item(key = "connect") {
+                SectionHeading("接入方式")
+                Spacer(Modifier.height(12.dp))
+                SourcePicker(onCreate = ::newSource, onTransfer = onTransfer)
             }
         }
     }
-    val close = { editor = null }
+    val close = {
+        val next = hub.config.value
+        if (next.sources.size > workspace.sources.size || next.devices.size > workspace.devices.size || next.points.size > workspace.points.size) {
+            resetFilters()
+        }
+        editor = null
+        focus.clearFocus()
+    }
     when (val action = editor) {
-        is DevicesEditor.Server -> ServerForm(hub, workspace, action.source, close)
-        is DevicesEditor.UnitDetails -> DeviceForm(hub, workspace, action.device, close)
-        is DevicesEditor.Mapping -> PointForm(hub, workspace, action.point, action.protocol, close)
-        is DevicesEditor.Sample -> SampleForm(hub, workspace, action.device, close)
-        is DevicesEditor.Discover -> EntityBrowser(hub, workspace, action.source, close)
-        is DevicesEditor.AddTile -> PointTileForm(hub, workspace, action.point, close)
-        null -> Unit
+        DevicesEditor.Picker -> {
+            AppSheet(
+                title = "新增数据源",
+                onDismissRequest = close,
+                insideMargin = DpSize(16.dp, 0.dp),
+            ) {
+                Column(Modifier.navigationBarsPadding().verticalScroll(rememberScrollState()).padding(bottom = 12.dp)) {
+                    SourcePicker(onCreate = ::newSource, onTransfer = {
+                        close()
+                        onTransfer()
+                    })
+                }
+            }
+        }
+
+        is DevicesEditor.Server -> {
+            ServerForm(hub, workspace, action.source, close)
+        }
+
+        is DevicesEditor.UnitDetails -> {
+            DeviceForm(hub, workspace, action.device, close)
+        }
+
+        is DevicesEditor.Mapping -> {
+            PointForm(hub, workspace, action.point, action.protocol, close)
+        }
+
+        is DevicesEditor.Sample -> {
+            SampleForm(hub, workspace, action.device, close)
+        }
+
+        is DevicesEditor.Discover -> {
+            EntityBrowser(hub, workspace, action.source, close)
+        }
+
+        is DevicesEditor.AddTile -> {
+            PointTileForm(hub, workspace, action.point, close)
+        }
+
+        null -> {}
     }
 }
 
@@ -208,106 +354,92 @@ private fun SourcePicker(
     onCreate: (Protocol) -> Unit,
     onTransfer: () -> Unit,
 ) {
-    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        SettingsHeading("选择接入方式")
-        AppCard(modifier = Modifier.fillMaxWidth()) {
-            AppEntry(
-                title = "MQTT",
-                description = "连接服务器，收发消息和控制设备",
-                icon = R.drawable.fluentiot24regular,
-                onClick = { onCreate(Protocol.MQTT) },
-            )
-            HorizontalDivider(Modifier.padding(start = 68.dp, end = 16.dp))
-            AppEntry(
-                title = "Home Assistant",
-                description = "连接实例，发现并导入实体",
-                icon = R.drawable.homeassistant,
-                onClick = { onCreate(Protocol.HA) },
-            )
-        }
-        SettingsHeading("已有配置")
-        AppCard(modifier = Modifier.fillMaxWidth()) {
-            AppEntry(
-                title = "导入配置",
-                description = "扫描二维码或从文件恢复",
-                icon = R.drawable.download,
-                onClick = onTransfer,
-            )
-        }
+    AppCard(modifier = Modifier.fillMaxWidth()) {
+        AppEntry("MQTT", "连接服务器，订阅主题或发送指令", MiuixIcons.LinkIcon) { onCreate(Protocol.MQTT) }
+        HorizontalDivider(Modifier.padding(start = 68.dp, end = 16.dp))
+        AppEntry("Home Assistant", "连接实例，发现并导入实体", MiuixIcons.Home) { onCreate(Protocol.HA) }
+        HorizontalDivider(Modifier.padding(start = 68.dp, end = 16.dp))
+        AppEntry("导入配置", "扫描二维码或选择配置文件", MiuixIcons.Import, onTransfer)
     }
 }
 
 @Composable
-private fun GroupHeading(text: String) {
-    Text(
-        text,
-        Modifier.padding(start = 4.dp, top = 4.dp).semantics { heading() },
-        style = MiuixTheme.textStyles.subtitle,
-        color = MiuixTheme.colorScheme.primary,
+internal fun DeviceSearch(
+    query: String,
+    change: (String) -> Unit,
+    label: String,
+    placeholder: String = label,
+) {
+    AppTextField(
+        value = query,
+        onValueChange = change,
+        modifier = Modifier.fillMaxWidth().semantics { contentDescription = label },
+        label = placeholder,
+        useLabelAsPlaceholder = true,
+        singleLine = true,
+        leadingIcon = {
+            Icon(MiuixIcons.Search, null, Modifier.padding(start = 12.dp).size(22.dp), tint = MiuixTheme.colorScheme.onSurfaceVariantSummary)
+        },
+        trailingIcon = {
+            if (query.isNotEmpty()) {
+                IconButton(onClick = { change("") }, modifier = Modifier.size(48.dp)) {
+                    Icon(MiuixIcons.Close, "清空搜索", Modifier.size(20.dp))
+                }
+            }
+        },
     )
 }
 
 @Composable
 private fun ManageCard(
     name: String,
-    summary: String,
     enabled: Boolean,
     onToggle: (Boolean) -> Unit,
     onEdit: () -> Unit,
-    onDelete: () -> Unit,
+    collapsed: Boolean,
+    onCollapse: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
-    collapsed: Boolean? = null,
-    onCollapse: ((Boolean) -> Unit)? = null,
+    summary: @Composable ColumnScope.() -> Unit,
     details: (@Composable ColumnScope.() -> Unit)? = null,
     actions: @Composable () -> Unit,
 ) {
-    var deleting by remember { mutableStateOf(false) }
     AppCard(modifier = modifier.fillMaxWidth()) {
         BasicComponent(
-            insideMargin = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 8.dp),
-            onClick = if (collapsed != null && onCollapse != null) ({ onCollapse(!collapsed) }) else onEdit,
-            onClickLabel =
-                when (collapsed) {
-                    true -> "展开$name"
-                    false -> "收起$name"
-                    null -> "编辑$name"
-                },
+            modifier = Modifier.semantics { stateDescription = if (collapsed) "已收起" else "已展开" },
+            insideMargin = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+            onClick = { onCollapse(!collapsed) },
+            onClickLabel = if (collapsed) "展开$name" else "收起$name",
+            role = Role.Button,
             endActions = { AppSwitch(enabled, onToggle, Modifier.semantics { contentDescription = "启用$name" }) },
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(name, Modifier.weight(1f, fill = false), style = MiuixTheme.textStyles.headline1, maxLines = 3, overflow = TextOverflow.Ellipsis)
-                if (collapsed != null) {
-                    Icon(
-                        if (collapsed) Icons.Default.KeyboardArrowDown else Icons.Default.KeyboardArrowUp,
-                        null,
-                        tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                    )
-                }
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(name, Modifier.weight(1f, fill = false), style = MiuixTheme.textStyles.headline1)
+                Icon(
+                    MiuixIcons.ChevronForward,
+                    null,
+                    Modifier.size(16.dp).rotate(if (collapsed) 0f else 90f),
+                    tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                )
             }
-            DeviceHint(summary)
+            Spacer(Modifier.height(4.dp))
+            summary()
         }
-        if (details != null) {
-            Column(
-                modifier = Modifier.padding(horizontal = 16.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
-                content = details,
-            )
-        }
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(start = 8.dp, end = 8.dp, bottom = 6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            FlowRow(modifier = Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                if (collapsed != true) actions()
+        if (!collapsed) {
+            if (details != null) {
+                Column(
+                    modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                    content = details,
+                )
             }
-            IconButton(onClick = onEdit) { Icon(Icons.Default.Edit, "编辑$name", tint = MiuixTheme.colorScheme.onSurfaceVariantSummary) }
-            IconButton(onClick = { deleting = true }) { Icon(Icons.Default.Delete, "删除$name", tint = MiuixTheme.colorScheme.error) }
-        }
-    }
-    if (deleting) {
-        DeviceConfirmation("删除「$name」？", "下属设备、数据点及关联的控件和告警也会删除。此操作无法撤销。", "删除", { deleting = false }) {
-            deleting = false
-            onDelete()
+            HorizontalDivider(Modifier.padding(horizontal = 16.dp))
+            FlowRow(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 2.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                actions()
+                LinkButton("编辑", onEdit, Modifier.semantics { contentDescription = "编辑$name" })
+            }
         }
     }
 }
@@ -316,6 +448,7 @@ private fun ManageCard(
 private fun SourceSummary(
     hub: Hub,
     source: Source,
+    deviceCount: Int,
     link: Link,
     collapsed: Boolean,
     onCollapse: (Boolean) -> Unit,
@@ -336,14 +469,26 @@ private fun SourceSummary(
     val status =
         when {
             !source.enabled -> "已停用"
-            link == Link.CONNECTED -> "服务已连接"
-            link == Link.CONNECTING -> "正在连接服务"
-            link == Link.RETRYING -> "连接失败，正在重试"
-            else -> "服务未连接"
+            link == Link.CONNECTED -> "在线"
+            link == Link.CONNECTING -> "连接中"
+            link == Link.RETRYING -> "连接失败，重试中"
+            else -> "未连接"
         }
     ManageCard(
         name = source.name,
-        summary = "${if (ha) "Home Assistant" else "MQTT"} · $status",
+        summary = {
+            val color =
+                when {
+                    !source.enabled -> MiuixTheme.colorScheme.onSurfaceVariantSummary
+                    link == Link.CONNECTED -> MiuixTheme.colorScheme.primary
+                    link == Link.RETRYING -> MiuixTheme.colorScheme.error
+                    else -> MiuixTheme.colorScheme.onSurfaceVariantSummary
+                }
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                StatusDot(color)
+                DeviceHint("$status · ${if (ha) "Home Assistant" else "MQTT"} · $deviceCount 台设备")
+            }
+        },
         enabled = source.enabled,
         onToggle = { enabled ->
             when {
@@ -354,7 +499,6 @@ private fun SourceSummary(
             }
         },
         onEdit = { open(DevicesEditor.Server(source)) },
-        onDelete = { hub.edit { old -> old.copy(sources = old.sources.filterNot { it.id == source.id }) } },
         collapsed = collapsed,
         onCollapse = onCollapse,
         details = {
@@ -365,11 +509,46 @@ private fun SourceSummary(
                 val reason = logs.firstOrNull { it.sourceId == source.id && it.kind == "诊断" }?.text
                 DeviceHint(reason ?: "请核对地址、网络及凭据，详情见工具页诊断。", error = true)
             }
-            if (!collapsed && ha && !source.enabled) DeviceHint("启用数据源后可发现实体。")
+            if (ha && !source.enabled) DeviceHint("启用数据源后可发现实体。")
         },
     ) {
         LinkButton("添加设备", { open(DevicesEditor.UnitDetails(Device(sourceId = source.id, name = ""))) })
         if (ha) LinkButton("发现实体", { open(DevicesEditor.Discover(source)) }, enabled = source.enabled)
+    }
+}
+
+private fun deviceStatus(
+    source: Source,
+    device: Device,
+    link: Link,
+    points: List<Point>,
+    readings: Map<String, Reading>,
+    now: Long,
+): String {
+    if (!device.enabled) return "设备已停用"
+    if (!source.enabled) return "数据源已停用"
+    if (link != Link.CONNECTED) return "数据源未连接"
+    if (points.isEmpty()) return "尚未添加数据点"
+    var enabled = false
+    var cached = false
+    var expired = false
+    for (point in points) {
+        if (!point.enabled) continue
+        enabled = true
+        val reading = readings[point.id] ?: continue
+        if (reading.cached || reading.time <= 0) {
+            cached = true
+        } else if (now - reading.time >= point.staleSeconds * 1000L) {
+            expired = true
+        } else {
+            return "有数据上报"
+        }
+    }
+    return when {
+        !enabled -> "数据点已停用"
+        expired -> "上报已过期"
+        cached -> "仅有缓存"
+        else -> "等待上报"
     }
 }
 
@@ -378,17 +557,17 @@ private fun DeviceSummary(
     hub: Hub,
     device: Device,
     protocol: Protocol,
+    status: String,
     collapsed: Boolean,
     onCollapse: (Boolean) -> Unit,
     open: (DevicesEditor) -> Unit,
 ) {
     ManageCard(
         name = device.name,
-        summary = if (device.enabled) "设备在线状态未知，以数据点回报为准" else "设备已停用",
+        summary = { DeviceHint(status) },
         enabled = device.enabled,
         onToggle = { value -> hub.edit { old -> old.copy(devices = old.devices.map { if (it.id == device.id) it.copy(enabled = value) else it }) } },
         onEdit = { open(DevicesEditor.UnitDetails(device)) },
-        onDelete = { hub.edit { old -> old.copy(devices = old.devices.filterNot { it.id == device.id }) } },
         modifier = Modifier.padding(start = 8.dp),
         collapsed = collapsed,
         onCollapse = onCollapse,
@@ -400,7 +579,7 @@ private fun DeviceSummary(
                 open(DevicesEditor.Mapping(point, protocol))
             },
         )
-        if (protocol == Protocol.MQTT) LinkButton("从样本批量添加", { open(DevicesEditor.Sample(device)) })
+        if (protocol == Protocol.MQTT) LinkButton("样本导入", { open(DevicesEditor.Sample(device)) })
     }
 }
 
@@ -412,6 +591,9 @@ private fun PointSummary(
     deviceEnabled: Boolean,
     link: Link,
     reading: Reading?,
+    now: State<Long>,
+    collapsed: Boolean,
+    onCollapse: (Boolean) -> Unit,
     open: (DevicesEditor) -> Unit,
 ) {
     val status =
@@ -424,23 +606,25 @@ private fun PointSummary(
         }
     ManageCard(
         name = point.name,
-        summary = "${point.topic} · ${point.path.ifEmpty { "纯文本" }}${if (point.writable) " · 可控制" else ""}",
         enabled = point.enabled,
         onToggle = { value -> hub.edit { old -> old.copy(points = old.points.map { if (it.id == point.id) it.copy(enabled = value) else it }) } },
         onEdit = { open(DevicesEditor.Mapping(point, source.protocol)) },
-        onDelete = { hub.edit { old -> old.copy(points = old.points.filterNot { it.id == point.id }) } },
+        collapsed = collapsed,
+        onCollapse = onCollapse,
         modifier = Modifier.padding(start = 16.dp),
-        details = {
+        summary = {
             if (reading != null) {
-                val now by hub.now.collectAsStateWithLifecycle()
+                val current by remember(reading, point.staleSeconds, now) {
+                    derivedStateOf { !reading.cached && reading.time > 0 && now.value - reading.time < point.staleSeconds * 1000L }
+                }
                 Text(
                     "${reading.value} ${point.unit}",
                     maxLines = 3,
                     overflow = TextOverflow.Ellipsis,
                     style = MiuixTheme.textStyles.title3,
-                    color = if (status == null) MiuixTheme.colorScheme.primary else MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    color = if (status == null && current) MiuixTheme.colorScheme.primary else MiuixTheme.colorScheme.onSurfaceVariantSummary,
                 )
-                val detail = readingStatus(reading, point, now)
+                val detail = remember(reading, point.staleSeconds, current) { readingStatus(reading, point, now.value) }
                 DeviceHint(if (status == null) detail else "$status · $detail")
             } else {
                 DeviceHint(status ?: "状态未知 · 尚未收到有效数据")
@@ -451,6 +635,9 @@ private fun PointSummary(
                     DeviceHint("指令：${commandLabel(command)}", error = command == Command.FAILED || command == Command.TIMEOUT)
                 }
             }
+        },
+        details = {
+            DeviceHint("${point.topic} · ${point.path.ifEmpty { "纯文本" }} · ${if (point.writable) "可控制" else "只读"}")
         },
     ) {
         LinkButton("添加到仪表盘", { open(DevicesEditor.AddTile(point)) })

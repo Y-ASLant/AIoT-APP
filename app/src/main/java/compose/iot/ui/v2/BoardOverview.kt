@@ -1,44 +1,36 @@
-// Adapted from Asphyxia-QAQ/Eclipse-Thermal-Android (Hyper.kt, Home.kt) — GPL-3.0
 package compose.iot.ui.v2
 
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.lerp
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import compose.iot.core.Board
-import compose.iot.core.Link
-import compose.iot.core.Workspace
-import compose.iot.ui.design.AppButton
-import compose.iot.ui.design.AppCard
-import compose.iot.ui.design.themeCardRadius
-import compose.iot.ui.theme.LocalAppearance
+import compose.iot.R
+import compose.iot.core.*
+import compose.iot.ui.design.*
 import top.yukonga.miuix.kmp.basic.*
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.extended.*
 import top.yukonga.miuix.kmp.theme.MiuixTheme
-import kotlin.math.PI
-import kotlin.math.cos
-import kotlin.math.sin
 
 @Composable
 internal fun BoardOverview(
@@ -49,277 +41,229 @@ internal fun BoardOverview(
     onManage: () -> Unit,
     onDevices: () -> Unit,
 ) {
-    val c = MiuixTheme.colorScheme
-    val appearance = LocalAppearance.current
     val sources = workspace.sources
     val online = remember(sources, links) { sources.count { it.enabled && links[it.id] == Link.CONNECTED } }
-    val status = if (sources.isEmpty()) "尚未接入数据源" else "$online/${sources.size} 个数据源在线"
-    val tone =
+    val status =
         when {
-            online == 0 -> c.onSurfaceVariantSummary
-            appearance.monet || !appearance.miuix -> c.primary
-            isSystemInDarkTheme() -> Color(0xFF63DBB2)
-            else -> Color(0xFF087659)
+            sources.isEmpty() -> "未接入数据源"
+            online > 0 -> "$online / ${sources.size} 数据源在线"
+            sources.any { it.enabled && links[it.id] == Link.CONNECTING } -> "正在连接"
+            sources.none { it.enabled } -> "数据源已停用"
+            else -> "数据源离线"
         }
     if (board.tiles.isEmpty()) {
-        BoardHero(board.name, workspace, status, tone, onManage)
+        PanelSummary(board.name, status, online > 0, workspace, onManage)
         return
     }
-    val background = if (appearance.miuix) c.surfaceContainer else MaterialTheme.colorScheme.secondaryContainer
-    AppCard(Modifier.fillMaxWidth(), colors = CardDefaults.defaultColors(color = background)) {
-        BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 4.dp)) {
+    val colors = MiuixTheme.colorScheme
+    AppCard(Modifier.fillMaxWidth(), insideMargin = PaddingValues(horizontal = 14.dp, vertical = 6.dp)) {
+        BoxWithConstraints(Modifier.fillMaxWidth()) {
             val selector: @Composable (Modifier) -> Unit = { modifier ->
+                BoardSelector(board.name, onManage, colors.onSurface, modifier, large = false)
+            }
+            val state: @Composable () -> Unit = {
                 Row(
-                    modifier.heightIn(min = 48.dp).clickable(role = Role.Button, onClick = onManage),
+                    Modifier.heightIn(min = 48.dp).clickable(role = Role.Button, onClickLabel = "管理设备", onClick = onDevices),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    Icon(MiuixIcons.Layers, null, Modifier.size(21.dp), tint = c.primary)
-                    Column(Modifier.weight(1f, fill = false)) {
-                        Text(board.name, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.Medium, fontSize = 17.sp)
-                        Text("${board.tiles.size} 个控件", fontSize = 13.sp, color = c.onSurfaceVariantSummary)
-                    }
-                    Icon(MiuixIcons.ChevronForward, "切换或管理面板", Modifier.size(16.dp).rotate(90f), tint = c.primary)
+                    StatusDot(if (online > 0) colors.primary else colors.onSurfaceVariantActions)
+                    Text(status, style = MiuixTheme.textStyles.footnote1, color = colors.onSurfaceVariantSummary)
+                    Icon(MiuixIcons.ChevronForward, null, Modifier.size(14.dp), tint = colors.onSurfaceVariantActions)
                 }
             }
-            val connection: @Composable () -> Unit = {
-                if (sources.isNotEmpty()) {
-                    Row(
-                        Modifier.heightIn(min = 48.dp).clickable(onClickLabel = "管理设备", role = Role.Button, onClick = onDevices),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        Box(Modifier.size(8.dp).background(tone, CircleShape))
-                        Text(status, fontSize = 14.sp, color = tone)
-                        Icon(MiuixIcons.ChevronForward, null, Modifier.size(14.dp), tint = tone)
-                    }
-                }
-            }
-            if (maxWidth < 284.dp * LocalDensity.current.fontScale) {
+            if (maxWidth < 260.dp * LocalDensity.current.fontScale) {
                 Column {
                     selector(Modifier.fillMaxWidth())
-                    connection()
+                    state()
                 }
             } else {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     selector(Modifier.weight(1f))
-                    connection()
+                    state()
                 }
             }
         }
         if (editing) {
-            Text(
-                "长按拖动排序，改动自动保存。编辑时不会下发指令。",
-                modifier = Modifier.padding(start = 14.dp, end = 14.dp, bottom = 12.dp),
-                style = MiuixTheme.textStyles.body2,
-                color = c.primary,
-            )
+            Text("长按拖动排序，改动自动保存。编辑时不会下发指令。", Modifier.padding(bottom = 8.dp), style = MiuixTheme.textStyles.body2, color = colors.primary)
         }
     }
 }
 
 @Composable
-private fun BoardHero(
+private fun BoardSelector(
+    title: String,
+    onManage: () -> Unit,
+    color: Color,
+    modifier: Modifier,
+    large: Boolean,
+) {
+    Row(
+        modifier.heightIn(min = 48.dp).clickable(role = Role.Button, onClick = onManage),
+        horizontalArrangement = Arrangement.spacedBy(7.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (!large) Icon(MiuixIcons.Layers, null, Modifier.size(20.dp), tint = MiuixTheme.colorScheme.primary)
+        Text(
+            title,
+            modifier = Modifier.weight(1f, fill = false),
+            color = color,
+            style = if (large) MiuixTheme.textStyles.title2 else MiuixTheme.textStyles.headline1,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Icon(MiuixIcons.ChevronForward, "切换或管理面板", Modifier.size(18.dp).rotate(90f), tint = color)
+    }
+}
+
+@Composable
+private fun PanelSummary(
     name: String,
-    workspace: Workspace,
     status: String,
-    tone: Color,
+    online: Boolean,
+    workspace: Workspace,
     onManage: () -> Unit,
 ) {
-    val miuix = LocalAppearance.current.miuix
-    val c = MiuixTheme.colorScheme
-    val colors = MaterialTheme.colorScheme
-    val background = if (miuix) lerp(c.surfaceContainer, c.primary, if (isSystemInDarkTheme()) .19f else .115f) else colors.primaryContainer
-    val hint =
-        when {
-            workspace.points.isNotEmpty() -> "从 ${workspace.points.size} 个数据点中选择，添加第一个控件。"
-            workspace.sources.isEmpty() -> "接入 MQTT 或 Home Assistant，在这里查看实时数据、控制设备。"
-            workspace.devices.isEmpty() -> "在设备页添加设备和数据点，再为面板添加控件。"
-            else -> "为已接入的设备添加数据点，再回到这里添加控件。"
-        }
+    val primary = MiuixTheme.colorScheme.primary
+    val base = Color(0xFF0C2832)
+    val accent = lerp(base, primary, .46f)
+    val tint = lerp(primary, Color.White, .65f)
+    val brush = remember(accent) { Brush.linearGradient(listOf(base, accent)) }
     AppCard(
         modifier = Modifier.fillMaxWidth(),
-        cornerRadius = themeCardRadius + if (miuix) 8.dp else 10.dp,
-        colors = CardDefaults.defaultColors(color = background),
-        onClick = onManage,
-        showIndication = true,
+        colors = CardDefaults.defaultColors(color = base, contentColor = Color.White),
     ) {
-        val fill = if (miuix) Modifier else Modifier.background(Brush.linearGradient(listOf(colors.primaryContainer, colors.tertiaryContainer)))
-        BoxWithConstraints(fill.fillMaxWidth()) {
-            val ornament = !miuix && maxWidth >= 280.dp * LocalDensity.current.fontScale
-            if (miuix) {
-                Box(Modifier.matchParentSize(), contentAlignment = Alignment.CenterEnd) {
-                    Icon(
-                        MiuixIcons.GridView,
-                        null,
-                        Modifier.offset(x = 14.dp, y = 10.dp).size(118.dp).rotate(12f),
-                        tint = c.primary.copy(alpha = .14f),
-                    )
+        BoxWithConstraints(Modifier.fillMaxWidth().background(brush).padding(horizontal = 18.dp, vertical = 14.dp)) {
+            val showDiagram = maxWidth > 266.dp * LocalDensity.current.fontScale
+            if (showDiagram) SignalDiagram(tint, Modifier.align(Alignment.CenterEnd).width(122.dp))
+            Column(Modifier.fillMaxWidth().padding(end = if (showDiagram) 132.dp else 0.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    StatusDot(if (online) Color(0xFF60F7C4) else tint)
+                    Text(status, style = MiuixTheme.textStyles.footnote1, color = Color.White.copy(.86f))
                 }
-            }
-            Column(
-                Modifier.fillMaxWidth().padding(horizontal = if (miuix) 18.dp else 22.dp, vertical = if (miuix) 16.dp else 18.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                Row(
-                    if (miuix) Modifier else Modifier.background(colors.surface.copy(alpha = .62f), CircleShape).padding(horizontal = 12.dp, vertical = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(7.dp),
-                ) {
-                    Box(Modifier.size(8.dp).background(tone, CircleShape))
-                    Text(status, fontSize = 14.sp, fontWeight = FontWeight.Medium, color = tone)
-                }
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Text(
-                                name,
-                                Modifier.weight(1f, fill = false),
-                                fontSize = if (miuix) 38.sp else 40.sp,
-                                lineHeight = 46.sp,
-                                fontWeight = if (miuix) FontWeight.SemiBold else FontWeight.Bold,
-                                color = c.onSurface,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                            Icon(MiuixIcons.ChevronForward, "切换或管理面板", Modifier.size(20.dp).rotate(90f), tint = c.onSurface)
-                        }
-                        Text(hint, fontSize = 14.sp, lineHeight = 21.sp, color = c.onSurface)
+                BoardSelector(name, onManage, Color.White, Modifier.fillMaxWidth(), large = true)
+                val summary =
+                    when {
+                        workspace.sources.isEmpty() -> "选择下方协议，开始接入"
+                        workspace.devices.isEmpty() -> "已接入 ${workspace.sources.size} 个数据源，下一步添加设备"
+                        else -> "${workspace.devices.size} 台设备 · ${workspace.points.size} 个数据点"
                     }
-                    if (ornament) MaterialBoardMark()
-                }
+                Text(summary, color = Color.White.copy(.82f), style = MiuixTheme.textStyles.body2)
             }
         }
     }
 }
 
+/** An abstract radio and three routed traces, never a simulated live reading. */
 @Composable
-private fun MaterialBoardMark() {
-    val colors = MaterialTheme.colorScheme
-    Box(
-        Modifier.size(88.dp).drawWithCache {
-            val r = size.minDimension / 2
-            val p = Path()
-            for (i in 0..360) {
-                val a = i * PI / 180
-                val b = r * (.91 + .085 * cos(12 * a))
-                val x = r + (b * cos(a)).toFloat()
-                val y = r + (b * sin(a)).toFloat()
-                if (i == 0) p.moveTo(x, y) else p.lineTo(x, y)
+private fun SignalDiagram(
+    tint: Color,
+    modifier: Modifier,
+) {
+    Canvas(modifier.aspectRatio(1.35f)) {
+        scale(size.width / 135f, pivot = Offset.Zero) {
+            val center = Offset(70f, 49f)
+            val trace = tint.copy(.54f)
+            for (x in 5..135 step 10) {
+                for (y in 4..100 step 10) drawCircle(tint.copy(.22f), .8f, Offset(x.toFloat(), y.toFloat()))
             }
-            p.close()
-            onDrawBehind {
-                drawPath(p, colors.primary)
-                drawCircle(colors.primaryContainer, .31f * r, center + Offset(r * .16f, -r * .18f))
-                drawCircle(colors.tertiaryContainer, .10f * r, center + Offset(-r * .31f, r * .34f))
+
+            fun route(
+                a: Offset,
+                b: Offset,
+                end: Offset,
+            ) {
+                drawLine(trace, center, a, 1.5f, StrokeCap.Round)
+                drawLine(trace, a, b, 1.5f, StrokeCap.Round)
+                drawLine(trace, b, end, 1.5f, StrokeCap.Round)
+                drawCircle(tint.copy(.14f), 9f, end)
+                drawCircle(tint, 4f, end, style = Stroke(1.8f))
             }
-        },
-    )
+            route(Offset(46f, 49f), Offset(26f, 29f), Offset(13f, 29f))
+            route(Offset(89f, 49f), Offset(115f, 75f), Offset(126f, 75f))
+            route(Offset(70f, 65f), Offset(46f, 89f), Offset(24f, 89f))
+            drawCircle(tint.copy(.14f), 23f, center)
+            drawCircle(tint.copy(.18f), 16f, center)
+            drawCircle(tint, 11f, center)
+            drawCircle(Color(0xFF13484C), 5f, center)
+            val wave = Stroke(2.5f, cap = StrokeCap.Round)
+            repeat(2) { index ->
+                val r = 30f + 9f * index
+                drawArc(tint, -126f, 72f, false, center - Offset(r, r), Size(r * 2, r * 2), style = wave)
+            }
+        }
+    }
 }
 
 @Composable
 internal fun EmptyBoard(
     workspace: Workspace,
     onDevices: () -> Unit,
+    onConnect: (Protocol) -> Unit,
     onAdd: () -> Unit,
     onTransfer: () -> Unit,
-    onManage: () -> Unit,
 ) {
-    val miuix = LocalAppearance.current.miuix
     val hasPoints = workspace.points.isNotEmpty()
-    val action =
-        when {
-            hasPoints -> "添加控件"
-            workspace.sources.isNotEmpty() -> "管理设备"
-            else -> "接入设备"
-        }
-    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(if (miuix) 12.dp else 14.dp)) {
-        BoxWithConstraints(Modifier.fillMaxWidth()) {
-            val actions: @Composable (Modifier) -> Unit = { modifier ->
-                BoardActionTile(
-                    modifier,
-                    if (hasPoints) MiuixIcons.Add else MiuixIcons.SearchDevice,
-                    action,
-                    primary = true,
-                    onClick = if (hasPoints) onAdd else onDevices,
-                )
-                BoardActionTile(modifier, MiuixIcons.Import, "导入配置", primary = false, onClick = onTransfer)
-            }
-            val gap = if (miuix) 12.dp else 6.dp
-            if (maxWidth >= 256.dp * LocalDensity.current.fontScale) {
-                Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(gap)) {
-                    actions(Modifier.weight(1f).fillMaxHeight())
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        if (workspace.sources.isEmpty()) {
+            SectionHeading("接入设备")
+            BoxWithConstraints(Modifier.fillMaxWidth()) {
+                val protocols: @Composable (Modifier) -> Unit = { modifier ->
+                    ProtocolTile("MQTT", "订阅与发布", R.drawable.fluentiot24regular, modifier) { onConnect(Protocol.MQTT) }
+                    ProtocolTile("Home Assistant", "发现实体", R.drawable.homeassistant, modifier) { onConnect(Protocol.HA) }
                 }
-            } else {
-                Column(verticalArrangement = Arrangement.spacedBy(gap)) { actions(Modifier.fillMaxWidth()) }
+                if (maxWidth >= 314.dp * LocalDensity.current.fontScale) {
+                    Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        protocols(Modifier.weight(1f).fillMaxHeight())
+                    }
+                } else {
+                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) { protocols(Modifier.fillMaxWidth()) }
+                }
             }
+        } else {
+            val action =
+                when {
+                    hasPoints -> "添加第一个控件"
+                    workspace.devices.isEmpty() -> "添加设备"
+                    else -> "添加数据点"
+                }
+            AppTextButton(
+                action,
+                if (hasPoints) onAdd else onDevices,
+                modifier = Modifier.fillMaxWidth(),
+                minHeight = 50.dp,
+                colors = ButtonDefaults.textButtonColorsPrimary(),
+            )
         }
+        SectionHeading("快捷操作")
         AppCard(Modifier.fillMaxWidth()) {
             if (hasPoints) {
-                BoardShortcut(MiuixIcons.SearchDevice, "管理设备", "${workspace.devices.size} 个设备 · ${workspace.points.size} 个数据点", onDevices)
+                AppEntry("管理设备", "查看连接和数据点", MiuixIcons.SearchDevice, onDevices)
             } else {
-                BoardShortcut(MiuixIcons.ScreenMirroring, "添加视频控件", "无需绑定数据点", onAdd)
+                AppEntry("添加视频控件", "使用本机视频流，无需数据点", MiuixIcons.ScreenMirroring, onAdd)
             }
-            BoardShortcut(MiuixIcons.Layers, "管理面板", "切换、新建、重命名或删除面板", onManage)
+            HorizontalDivider(Modifier.padding(start = 68.dp, end = 16.dp))
+            AppEntry("导入配置", "扫码或从文件恢复面板", MiuixIcons.Import, onTransfer)
         }
     }
 }
 
 @Composable
-private fun BoardActionTile(
-    modifier: Modifier,
-    icon: ImageVector,
-    name: String,
-    primary: Boolean,
-    onClick: () -> Unit,
-) {
-    val miuix = LocalAppearance.current.miuix
-    val c = MiuixTheme.colorScheme
-    val colors = MaterialTheme.colorScheme
-    val background =
-        when {
-            miuix -> c.surfaceContainer
-            primary -> colors.primary
-            else -> colors.surfaceContainerHigh
-        }
-    val ink = if (!miuix && primary) colors.onPrimary else c.onSurface
-    AppButton(
-        modifier = modifier,
-        onClick = onClick,
-        cornerRadius =
-            when {
-                miuix -> themeCardRadius + 2.dp
-                primary -> themeCardRadius + 6.dp
-                else -> themeCardRadius * .7f
-            },
-        insideMargin = if (miuix) PaddingValues(horizontal = 16.dp, vertical = 14.dp) else PaddingValues(17.dp),
-        colors = ButtonDefaults.buttonColors(color = background, contentColor = ink),
-    ) {
-        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(if (miuix) 10.dp else 14.dp)) {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Icon(icon, null, Modifier.size(24.dp), tint = if (!miuix && primary) ink else c.primary)
-                Spacer(Modifier.weight(1f))
-                Icon(MiuixIcons.ChevronForward, null, Modifier.size(16.dp), tint = ink.copy(alpha = .58f))
-            }
-            Text(name, fontSize = if (miuix) 17.sp else 20.sp, lineHeight = 25.sp, fontWeight = if (miuix) FontWeight.Medium else FontWeight.Bold, color = ink)
-        }
-    }
-}
-
-@Composable
-private fun BoardShortcut(
-    icon: ImageVector,
-    title: String,
+private fun ProtocolTile(
+    label: String,
     summary: String,
+    icon: Int,
+    modifier: Modifier,
     onClick: () -> Unit,
 ) {
     val c = MiuixTheme.colorScheme
-    BasicComponent(
-        title = title,
-        summary = summary,
-        insideMargin = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
-        startAction = { Icon(icon, null, Modifier.padding(end = 12.dp).size(21.dp), tint = c.primary) },
-        endActions = { Icon(MiuixIcons.ChevronForward, null, Modifier.size(16.dp), tint = c.onSurfaceVariantSummary) },
-        onClick = onClick,
-    )
+    AppCard(modifier, insideMargin = PaddingValues(14.dp), onClick = onClick, showIndication = true) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+            Icon(painterResource(icon), null, Modifier.size(28.dp), tint = c.primary)
+            Icon(MiuixIcons.ChevronForward, null, Modifier.size(16.dp), tint = c.onSurfaceVariantActions)
+        }
+        Spacer(Modifier.height(14.dp))
+        Text(label, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+        Text(summary, style = MiuixTheme.textStyles.footnote1, color = c.onSurfaceVariantSummary)
+    }
 }

@@ -22,12 +22,13 @@ fun PushButtonCardContent(
         onClick = onPress,
         modifier = Modifier.fillMaxWidth(),
         enabled = enabled && !busy,
+        minHeight = 48.dp,
         colors = ButtonDefaults.buttonColorsPrimary(),
     ) {
         if (busy) {
             CircularProgressIndicator(
                 modifier = Modifier.semantics { contentDescription = "执行中" },
-                size = 24.dp,
+                size = 20.dp,
             )
         } else {
             Text("执行", style = MiuixTheme.textStyles.button)

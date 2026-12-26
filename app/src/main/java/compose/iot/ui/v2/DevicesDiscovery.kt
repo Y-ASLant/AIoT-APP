@@ -7,7 +7,9 @@ import androidx.compose.foundation.selection.toggleable
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.state.ToggleableState
@@ -46,6 +48,7 @@ internal fun EntityBrowser(
     close: () -> Unit,
 ) {
     var query by remember { mutableStateOf("") }
+    var showNewOnly by remember { mutableStateOf(false) }
     var refresh by remember { mutableIntStateOf(0) }
     var entities by remember { mutableStateOf<List<Entity>?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
@@ -62,6 +65,8 @@ internal fun EntityBrowser(
                 .map { it.topic }
                 .toSet()
         }
+    val initialCount = remember(source.id) { added.size }
+    val addedCount = added.size - initialCount
     LaunchedEffect(source.id, refresh) {
         error = null
         entities = null
@@ -72,9 +77,15 @@ internal fun EntityBrowser(
         }
     }
     val results =
-        remember(entities, query) {
+        remember(entities, query, showNewOnly, if (showNewOnly) added else null) {
             val search = query.trim()
-            if (search.isEmpty()) entities.orEmpty() else entities.orEmpty().filter { it.id.contains(search, true) || it.name.contains(search, true) }
+            if (search.isEmpty() && !showNewOnly) {
+                entities.orEmpty()
+            } else {
+                entities.orEmpty().filter {
+                    (!showNewOnly || it.id !in added) && (search.isEmpty() || it.id.contains(search, true) || it.name.contains(search, true))
+                }
+            }
         }
     DevicesWindow(close) {
         LazyColumn(
@@ -85,21 +96,27 @@ internal fun EntityBrowser(
             item {
                 Text("发现实体 · ${source.name}", Modifier.semantics { heading() }, style = MiuixTheme.textStyles.title3)
             }
-            item { DeviceHint("选择现有设备，或为每个实体新建设备。状态取自本次查询。") }
             item {
-                DeviceChoice("设备", target?.name ?: deviceLabels.first(), deviceLabels) {
+                DeviceHint("点「添加」立即导入，实体状态以本次查询为准。")
+                DeviceChoice("添加到设备", target?.name ?: deviceLabels.first(), deviceLabels) {
                     target = devices.getOrNull(it - 1)
                 }
                 TargetBoard(workspace.boards, boardId) { boardId = it }
             }
-            item { DeviceField("搜索实体名称或 ID", query, { query = it }) }
+            item { DeviceSearch(query, { query = it }, "搜索实体名称或 ID") }
+            if (added.isNotEmpty()) {
+                item {
+                    DeviceToggle("只看未添加的实体", "已添加的实体不会重复导入。", showNewOnly) { showNewOnly = it }
+                }
+            }
             item {
                 when {
                     error != null -> DeviceHint("获取实体失败：$error", error = true)
                     entities == null -> LinearProgressIndicator(Modifier.fillMaxWidth())
                     entities.isNullOrEmpty() -> DeviceHint("此服务没有可用实体。")
+                    results.isEmpty() && showNewOnly && query.isBlank() -> DeviceHint("此服务的实体均已添加。")
                     results.isEmpty() -> DeviceHint("没有匹配的实体。")
-                    else -> DeviceHint("匹配 ${results.size} 个实体")
+                    else -> DeviceHint("共 ${results.size} 个实体")
                 }
             }
             items(results, key = { it.id }) { entity ->
@@ -111,6 +128,8 @@ internal fun EntityBrowser(
                         AppTextButton(
                             text = if (known) "已添加" else "添加",
                             onClick = { hub.edit { it.addEntity(source, entity, target, boardId) } },
+                            modifier = Modifier.semantics { contentDescription = if (known) "${entity.name}已添加" else "添加${entity.name}" },
+                            minHeight = 48.dp,
                             enabled = !known,
                         )
                     },
@@ -128,11 +147,11 @@ internal fun EntityBrowser(
             }
         }
         DeviceActions(
-            action = "完成",
+            action = if (addedCount > 0) "完成 · 已添加 $addedCount" else "完成",
             enabled = true,
             onAction = close,
             onCancel = { refresh++ },
-            cancelText = "刷新列表",
+            cancelText = "刷新",
             cancelEnabled = entities != null || error != null,
         )
     }
@@ -274,7 +293,9 @@ internal fun SampleForm(
             else -> null
         }
     val invalidName = selected.keys.any { names[it]?.isBlank() == true }
+    val available = remember(fields, known) { fields.count { it.point.path !in known } }
     DevicesWindow(close) {
+        val focus = LocalFocusManager.current
         LazyColumn(
             Modifier.fillMaxWidth().weight(1f, fill = false),
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 20.dp, bottom = 8.dp),
@@ -283,7 +304,7 @@ internal fun SampleForm(
             item {
                 Text("从样本添加 · ${device.name}", Modifier.semantics { heading() }, style = MiuixTheme.textStyles.title3)
             }
-            item { DeviceHint("粘贴一条 JSON 消息，勾选要监测的字段。共用同一主题，无需重复订阅。") }
+            item { DeviceHint("解析一条 JSON 消息，再选择要创建的数据点。同一主题只需订阅一次。") }
             item { DeviceField("状态主题", topic, { topic = it }, placeholder = "greenhouse/state") }
             item {
                 DeviceField("上报样本（不保存）", sample, { sample = it }, multiline = true)
@@ -305,7 +326,6 @@ internal fun SampleForm(
                         },
                         enabled = validTopic(topic),
                     )
-                    AppTextButton(text = "解析样本", onClick = { submitted = true }, enabled = error == null && !submitted)
                 }
                 if (error != null) DeviceHint(error)
                 message?.let { DeviceHint(it, error = true) }
@@ -315,7 +335,21 @@ internal fun SampleForm(
             if (fields.isNotEmpty()) {
                 item {
                     TargetBoard(workspace.boards, boardId) { boardId = it }
-                    DeviceHint("以只读方式创建。之后可编辑数据点，设置单位、换算或开启控制。")
+                    if (available == 0) {
+                        DeviceHint("样本中的字段均已添加。")
+                    } else {
+                        DeviceHint("可添加 $available 个只读数据点。之后可编辑单位、换算或控制设置。")
+                        val allSelected = selected.size == available
+                        LinkButton(if (allSelected) "取消全选" else "全选未添加字段", {
+                            if (allSelected) {
+                                selected.clear()
+                            } else {
+                                for ((point) in fields) {
+                                    if (point.path !in known) selected[point.id] = true
+                                }
+                            }
+                        })
+                    }
                     if (invalidName) DeviceHint("请填写已勾选的数据点名称。", error = true)
                 }
                 items(fields, key = { it.point.id }) { (point, value) ->
@@ -326,6 +360,7 @@ internal fun SampleForm(
                         modifier =
                             Modifier
                                 .fillMaxWidth()
+                                .heightIn(min = 48.dp)
                                 .toggleable(checked, enabled = !knownField, role = Role.Checkbox) {
                                     if (it) selected[point.id] = true else selected.remove(point.id)
                                 }.padding(vertical = 8.dp),
@@ -342,19 +377,32 @@ internal fun SampleForm(
                 }
             }
         }
-        DeviceActions(
-            action = "添加 ${selected.size} 个数据点",
-            enabled = selected.isNotEmpty() && !invalidName,
-            onAction = {
-                val chosen = fields.filter { it.point.id in selected }
-                val points = chosen.map { (point) -> point.copy(name = names[point.id]?.trim() ?: point.name) }
-                hub.edit { old ->
-                    val updated = old.copy(points = old.points + points)
-                    if (boardId == null) updated else updated.addDeviceTiles(boardId, chosen.map { Tile(pointId = it.point.id, control = it.control) })
-                }
-                close()
-            },
-            onCancel = close,
-        )
+        if (fields.isEmpty()) {
+            DeviceActions(
+                action = if (submitted && result == null) "解析中" else "解析样本",
+                enabled = error == null && !submitted,
+                onAction = {
+                    focus.clearFocus()
+                    submitted = true
+                },
+                onCancel = close,
+            )
+        } else {
+            DeviceActions(
+                action = "添加 ${selected.size} 个数据点",
+                enabled = selected.isNotEmpty() && !invalidName,
+                onAction = {
+                    val chosen = fields.filter { it.point.id in selected }
+                    val points = chosen.map { (point) -> point.copy(name = names[point.id]?.trim() ?: point.name) }
+                    hub.edit { old ->
+                        val updated = old.copy(points = old.points + points)
+                        if (boardId == null) updated else updated.addDeviceTiles(boardId, chosen.map { Tile(pointId = it.point.id, control = it.control) })
+                    }
+                    hub.notify("已添加 ${points.size} 个数据点")
+                    close()
+                },
+                onCancel = close,
+            )
+        }
     }
 }

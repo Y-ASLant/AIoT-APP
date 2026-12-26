@@ -9,13 +9,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.filled.Warning
-import androidx.compose.material.icons.rounded.Home
-import androidx.compose.material.icons.rounded.Person
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -24,7 +17,6 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.LiveRegionMode
-import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
@@ -35,19 +27,25 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavController
 import compose.iot.AiotApp
 import compose.iot.ui.components.ConnectionStatusCard
-import compose.iot.ui.components.ConnectionSwitchCard
 import compose.iot.ui.components.ConnectionTopBar
 import compose.iot.ui.components.CredentialField
 import compose.iot.ui.design.AppButton
 import compose.iot.ui.design.AppCard
+import compose.iot.ui.design.AppSwitchPreference
 import compose.iot.ui.design.AppTextField
+import compose.iot.ui.design.SectionHeading
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
-import okhttp3.*
+import okhttp3.Request
+import okhttp3.Response
+import okhttp3.WebSocket
+import okhttp3.WebSocketListener
 import okio.ByteString
+import org.json.JSONException
 import org.json.JSONObject
-import timber.log.Timber
 import top.yukonga.miuix.kmp.basic.*
+import top.yukonga.miuix.kmp.icon.MiuixIcons
+import top.yukonga.miuix.kmp.icon.extended.*
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 private sealed interface VideoState {
@@ -61,10 +59,19 @@ private sealed interface VideoState {
 
     data object Stopped : VideoState
 
+    data object Saving : VideoState
+
     data class Failed(
         val message: String,
     ) : VideoState
 }
+
+private fun VideoConfig.requestOrNull(): Request? =
+    try {
+        request()
+    } catch (_: IllegalArgumentException) {
+        null
+    }
 
 @Composable
 fun VideoStreamPage(navController: NavController) {
@@ -81,83 +88,58 @@ fun VideoStreamPage(navController: NavController) {
     var port by remember { mutableStateOf(saved.port) }
     var path by remember { mutableStateOf(saved.path) }
 
-    // 测试结果仅对当前配置有效。
-    var state by remember(serverUrl, port, path, isSecure, username, password.text) {
-        mutableStateOf<VideoState>(VideoState.Idle)
-    }
-    val isTestingConnection = state == VideoState.Testing
-    val isStreamingActive = state == VideoState.Streaming
+    // Keep credentials out of the saved-state bundle. Editing the connection invalidates its test.
     val config =
         remember(serverUrl, port, path, isSecure, username, password.text) {
             VideoConfig(serverUrl.trim(), port, path, isSecure, username, password.text.toString())
         }
-    val request =
-        remember(config) {
-            try {
-                config.request()
-            } catch (_: IllegalArgumentException) {
-                null
-            }
-        }
-
-    fun testConnection() {
-        focusManager.clearFocus()
-        if (request == null) {
-            state = VideoState.Failed("请检查服务器地址、端口和路径")
-            return
-        }
-        state = VideoState.Testing
-        scope.launch {
-            state =
-                if (WebSocketClient.testConnection(request)) {
-                    VideoState.Ready
-                } else {
-                    VideoState.Failed("请检查网络、证书或登录凭据")
-                }
-        }
-    }
+    val request = remember(config) { config.requestOrNull() }
+    var state by remember(config) { mutableStateOf<VideoState>(VideoState.Idle) }
+    val busy = state == VideoState.Testing || state == VideoState.Saving
+    val canPlay = state == VideoState.Ready || state == VideoState.Stopped
 
     Scaffold(
         modifier = Modifier.imePadding(),
-        topBar = {
-            ConnectionTopBar(if (isStreamingActive) "视频流" else "视频流配置", navController)
-        },
+        topBar = { ConnectionTopBar("视频流", navController) },
     ) { padding ->
-        val contentModifier = Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding)
-        if (isStreamingActive && request != null) {
-            AppCard(modifier = contentModifier.padding(16.dp)) {
+        val content = Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding)
+        if (state == VideoState.Streaming && request != null) {
+            AppCard(modifier = content.padding(16.dp)) {
                 VideoStreamView(
                     request = request,
                     onClose = { state = VideoState.Stopped },
                     onError = { state = VideoState.Failed(it) },
                 )
             }
-        } else {
+            return@Scaffold
+        }
+        Box(content, contentAlignment = Alignment.TopCenter) {
             Column(
-                modifier = contentModifier.verticalScroll(formScrollState).padding(16.dp),
+                modifier =
+                    Modifier
+                        .widthIn(max = 760.dp)
+                        .fillMaxWidth()
+                        .verticalScroll(formScrollState)
+                        .padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                SmallTitle(
-                    text = "网络连接",
-                    modifier = Modifier.semantics { heading() },
-                    insideMargin = PaddingValues(horizontal = 4.dp),
-                )
-                ConnectionSwitchCard(
-                    title = "WebSocket 安全连接",
-                    description = if (isSecure) "使用 WSS 加密传输" else "WS 明文传输可能暴露画面及登录凭据",
-                    checked = isSecure,
-                    enabled = !isTestingConnection,
-                    onCheckedChange = { isSecure = it },
-                )
+                SectionHeading("WebSocket 连接")
                 AppCard(Modifier.fillMaxWidth()) {
-                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    AppSwitchPreference(
+                        title = "加密连接（WSS）",
+                        summary = if (isSecure) null else "明文 WS 可能暴露画面和登录凭据",
+                        checked = isSecure,
+                        enabled = !busy,
+                        onCheckedChange = { isSecure = it },
+                    )
+                    Column(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         AppTextField(
                             value = serverUrl,
                             onValueChange = { serverUrl = it },
-                            label = "服务器地址 / IP",
-                            leadingIcon = { Icon(Icons.Rounded.Home, null, Modifier.padding(start = 16.dp)) },
+                            label = "域名或 IP",
+                            leadingIcon = { Icon(MiuixIcons.Link, null, Modifier.padding(start = 16.dp).size(22.dp)) },
                             modifier = Modifier.fillMaxWidth(),
-                            enabled = !isTestingConnection,
+                            enabled = !busy,
                             singleLine = true,
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Next),
                         )
@@ -166,7 +148,7 @@ fun VideoStreamPage(navController: NavController) {
                             onValueChange = { port = it },
                             label = "端口",
                             modifier = Modifier.fillMaxWidth(),
-                            enabled = !isTestingConnection,
+                            enabled = !busy,
                             singleLine = true,
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Next),
                         )
@@ -175,47 +157,43 @@ fun VideoStreamPage(navController: NavController) {
                             onValueChange = { path = it },
                             label = "请求路径（可选）",
                             modifier = Modifier.fillMaxWidth(),
-                            enabled = !isTestingConnection,
+                            enabled = !busy,
                             singleLine = true,
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Next),
                         )
-                        Text(
-                            "例如：地址 example.com，端口 8080，路径 /stream。",
-                            style = MiuixTheme.textStyles.footnote1,
-                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                        )
+                        if (request != null) {
+                            Text(
+                                config.url.substringBefore('?').substringBefore('#'),
+                                style = MiuixTheme.textStyles.footnote1,
+                                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                            )
+                        } else if (serverUrl.isNotBlank()) {
+                            Text(
+                                if (port.toIntOrNull() !in 1..65535) "端口应为 1–65535" else "请检查地址和路径，域名无需填写协议或端口",
+                                style = MiuixTheme.textStyles.body2,
+                                color = MiuixTheme.colorScheme.error,
+                            )
+                        }
                     }
                 }
-
-                SmallTitle(
-                    text = "身份验证",
-                    modifier = Modifier.semantics { heading() },
-                    insideMargin = PaddingValues(horizontal = 4.dp),
-                )
+                SectionHeading("身份验证（可选）")
                 AppCard(Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         AppTextField(
                             value = username,
                             onValueChange = { username = it },
-                            label = "用户名（可选）",
-                            leadingIcon = { Icon(Icons.Rounded.Person, null, Modifier.padding(start = 16.dp)) },
+                            label = "用户名",
+                            leadingIcon = { Icon(MiuixIcons.ContactsCircle, null, Modifier.padding(start = 16.dp).size(22.dp)) },
                             modifier = Modifier.fillMaxWidth(),
-                            enabled = !isTestingConnection,
+                            enabled = !busy,
                             singleLine = true,
                             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
                         )
-                        CredentialField(state = password, label = "密码（可选）", enabled = !isTestingConnection)
+                        CredentialField(state = password, label = "密码", enabled = !busy)
                     }
                 }
-                AppCard(Modifier.fillMaxWidth()) {
-                    BasicComponent(
-                        title = "WebSocket 地址预览",
-                        summary = if (request == null) "地址无效" else config.url.substringBefore('?'),
-                    )
-                }
-
                 when (val status = state) {
-                    VideoState.Testing -> {
+                    VideoState.Testing, VideoState.Saving -> {
                         LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
                     }
 
@@ -223,16 +201,16 @@ fun VideoStreamPage(navController: NavController) {
                         val success = status == VideoState.Ready
                         ConnectionStatusCard(
                             connected = success,
-                            icon = if (success) Icons.Default.CheckCircle else Icons.Default.Warning,
-                            title = if (success) "连接成功" else "连接失败",
-                            description = if (status is VideoState.Failed) status.message else "",
+                            icon = if (success) MiuixIcons.Ok else MiuixIcons.Info,
+                            title = if (status is VideoState.Failed) status.message else "连接测试通过",
+                            description = "",
                             modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
                         )
                     }
 
                     VideoState.Stopped -> {
                         Text(
-                            "用户已断开连接",
+                            "已停止播放",
                             modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
                             style = MiuixTheme.textStyles.body2,
                             color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
@@ -241,49 +219,61 @@ fun VideoStreamPage(navController: NavController) {
 
                     VideoState.Idle, VideoState.Streaming -> {}
                 }
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
+                if (canPlay) {
                     AppButton(
-                        onClick = ::testConnection,
-                        modifier = Modifier.weight(1f),
-                        enabled = !isTestingConnection,
+                        onClick = {
+                            focusManager.clearFocus()
+                            state = VideoState.Streaming
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                        colors = ButtonDefaults.buttonColorsPrimary(),
                     ) {
-                        Text(if (isTestingConnection) "正在测试…" else "测试连接", textAlign = TextAlign.Center)
-                    }
-
-                    if (state == VideoState.Ready) {
-                        AppButton(
-                            onClick = {
-                                focusManager.clearFocus()
-                                state = VideoState.Streaming
-                            },
-                            modifier = Modifier.weight(1f),
-                        ) {
-                            Text("开始接收", textAlign = TextAlign.Center)
-                        }
+                        Icon(MiuixIcons.Play, null, Modifier.size(20.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text(if (state == VideoState.Stopped) "重新播放" else "播放视频")
                     }
                 }
-                AppButton(
-                    onClick = {
-                        focusManager.clearFocus()
-                        scope.launch {
-                            try {
-                                settings.save(config)
-                                navController.navigateUp()
-                            } catch (e: Exception) {
-                                if (e is CancellationException) throw e
-                                state = VideoState.Failed("无法安全保存视频配置")
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    AppButton(
+                        onClick = {
+                            if (request != null) {
+                                focusManager.clearFocus()
+                                state = VideoState.Testing
+                                scope.launch {
+                                    state =
+                                        if (WebSocketClient.testConnection(request)) {
+                                            VideoState.Ready
+                                        } else {
+                                            VideoState.Failed("连接失败，请检查网络、证书或凭据")
+                                        }
+                                }
                             }
-                        }
-                    },
-                    enabled = !isTestingConnection && request != null,
-                    modifier = Modifier.fillMaxWidth(),
-                    colors = ButtonDefaults.buttonColorsPrimary(),
-                ) {
-                    Text("保存配置")
+                        },
+                        modifier = Modifier.weight(1f),
+                        enabled = !busy && request != null,
+                    ) {
+                        Text(if (state == VideoState.Testing) "测试中…" else "测试连接", textAlign = TextAlign.Center)
+                    }
+                    AppButton(
+                        onClick = {
+                            focusManager.clearFocus()
+                            state = VideoState.Saving
+                            scope.launch {
+                                try {
+                                    settings.save(config)
+                                    navController.navigateUp()
+                                } catch (e: Exception) {
+                                    if (e is CancellationException) throw e
+                                    state = VideoState.Failed("无法安全保存视频配置")
+                                }
+                            }
+                        },
+                        enabled = !busy && request != null,
+                        modifier = Modifier.weight(1f),
+                        colors = if (canPlay) ButtonDefaults.buttonColors() else ButtonDefaults.buttonColorsPrimary(),
+                    ) {
+                        Text(if (state == VideoState.Saving) "保存中…" else "保存配置", textAlign = TextAlign.Center)
+                    }
                 }
             }
         }
@@ -291,12 +281,15 @@ fun VideoStreamPage(navController: NavController) {
 }
 
 @Composable
-fun VideoTile(modifier: Modifier = Modifier) {
+fun VideoTile(
+    onConfigure: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
     val app = LocalContext.current.applicationContext as AiotApp
     val config by app.video.config.collectAsStateWithLifecycle()
     var playing by remember(config) { mutableStateOf(false) }
     var message by remember(config) { mutableStateOf("") }
-    val request = remember(config) { runCatching { config.request() }.getOrNull() }
+    val request = remember(config) { config.requestOrNull() }
 
     Box(modifier, contentAlignment = Alignment.Center) {
         if (playing && request != null) {
@@ -304,7 +297,7 @@ fun VideoTile(modifier: Modifier = Modifier) {
                 request = request,
                 onClose = {
                     playing = false
-                    message = "用户已断开连接"
+                    message = "已停止播放"
                 },
                 onError = {
                     playing = false
@@ -314,15 +307,21 @@ fun VideoTile(modifier: Modifier = Modifier) {
         } else {
             Column(
                 modifier = Modifier.verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 if (request == null) {
-                    Text("请先在「工具 → 视频流」保存配置", textAlign = TextAlign.Center, style = MiuixTheme.textStyles.body2)
+                    AppButton(onClick = onConfigure) {
+                        Icon(MiuixIcons.ScreenMirroring, null, Modifier.size(20.dp), tint = MiuixTheme.colorScheme.primary)
+                        Spacer(Modifier.width(8.dp))
+                        Text("配置视频流", textAlign = TextAlign.Center)
+                    }
                 } else {
                     if (message.isNotEmpty()) Text(message, textAlign = TextAlign.Center, style = MiuixTheme.textStyles.body2)
                     AppButton(onClick = { playing = true }, colors = ButtonDefaults.buttonColorsPrimary()) {
-                        Text(if (config.secure) "播放本机视频" else "播放本机视频（明文 WS）", textAlign = TextAlign.Center)
+                        Icon(MiuixIcons.Play, null, Modifier.size(20.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text(if (config.secure) "播放视频" else "播放视频（明文 WS）", textAlign = TextAlign.Center)
                     }
                 }
             }
@@ -336,13 +335,14 @@ private fun VideoStreamView(
     onClose: () -> Unit,
     onError: (String) -> Unit,
 ) {
-    var bitmap by remember { mutableStateOf<Bitmap?>(null) }
-    var lastMessage by remember { mutableStateOf("") }
-    var messageCount by remember { mutableIntStateOf(0) }
-    var errorMessage by remember { mutableStateOf("") }
-
-    var webSocket by remember { mutableStateOf<WebSocket?>(null) }
+    var bitmap by remember(request) { mutableStateOf<Bitmap?>(null) }
+    var messageCount by remember(request) { mutableIntStateOf(0) }
+    var frameCount by remember(request) { mutableIntStateOf(0) }
+    var errorMessage by remember(request) { mutableStateOf("") }
+    var socket by remember(request) { mutableStateOf<WebSocket?>(null) }
+    val scope = rememberCoroutineScope()
     val report by rememberUpdatedState(onError)
+    val stopped by rememberUpdatedState(onClose)
     DisposableEffect(request) {
         val listener =
             object : WebSocketListener() {
@@ -350,57 +350,52 @@ private fun VideoStreamView(
                     webSocket: WebSocket,
                     response: Response,
                 ) {
-                    Timber.d("WebSocket连接已打开")
-                    // 连接建立后可发送一个初始消息来请求数据流开始
                     webSocket.send("start")
+                }
+
+                private fun receive(
+                    frame: Bitmap?,
+                    error: String,
+                ) {
+                    messageCount++
+                    if (frame != null) {
+                        bitmap = frame
+                        frameCount++
+                        errorMessage = ""
+                    } else {
+                        errorMessage = error
+                    }
                 }
 
                 override fun onMessage(
                     webSocket: WebSocket,
                     text: String,
                 ) {
-                    messageCount++
-                    lastMessage = if (text.length > 100) text.substring(0, 100) + "..." else text
-
-                    try {
-                        val frame = decodeTextFrame(text)
-                        if (frame != null) {
-                            bitmap = frame
-                        } else {
-                            errorMessage = "接收到文本消息，但无法解析为图像"
+                    val frame =
+                        try {
+                            decodeTextFrame(text)
+                        } catch (_: JSONException) {
+                            null
+                        } catch (_: IllegalArgumentException) {
+                            null
                         }
-                    } catch (e: Exception) {
-                        errorMessage = "无法解析图像"
-                    }
+                    receive(frame, if (frame == null) "文本消息无法解码（${text.length} 字符）" else "")
                 }
 
                 override fun onMessage(
                     webSocket: WebSocket,
                     bytes: ByteString,
                 ) {
-                    messageCount++
-                    Timber.d("收到二进制消息[$messageCount]: ${bytes.size}字节")
-
-                    try {
-                        // 直接尝试解析为图像
-                        val imageBytes = bytes.toByteArray()
-                        val decodedBitmap = BitmapFactory.decodeByteArray(imageBytes, 0, imageBytes.size)
-                        if (decodedBitmap != null) {
-                            bitmap = decodedBitmap
-                        } else {
-                            // 如果直接解析失败，查看是否为JPEG/PNG格式的二进制数据
-                            if (isJPEG(imageBytes) || isPNG(imageBytes)) {
-                                errorMessage = "收到图像格式数据但解码失败，可能是格式不支持"
-                                Timber.w(errorMessage)
-                            } else {
-                                errorMessage = "收到二进制数据，但不是支持的图像格式"
-                                Timber.w(errorMessage)
-                            }
+                    val data = bytes.toByteArray()
+                    val frame = BitmapFactory.decodeByteArray(data, 0, data.size)
+                    val error =
+                        when {
+                            frame != null -> ""
+                            bytes.startsWith(jpegHeader) -> "JPEG 图像解码失败"
+                            bytes.startsWith(pngHeader) -> "PNG 图像解码失败"
+                            else -> "无法解码二进制图像（${bytes.size} 字节）"
                         }
-                    } catch (e: Exception) {
-                        errorMessage = "二进制数据解析异常: ${e.message}"
-                        Timber.e(e, "解析二进制图像数据失败")
-                    }
+                    receive(frame, error)
                 }
 
                 override fun onFailure(
@@ -408,7 +403,17 @@ private fun VideoStreamView(
                     t: Throwable,
                     response: Response?,
                 ) {
-                    report("视频连接失败，请检查网络和身份验证")
+                    scope.launch {
+                        if (socket === webSocket) report("视频连接失败，请检查网络和身份验证")
+                    }
+                }
+
+                override fun onClosing(
+                    webSocket: WebSocket,
+                    code: Int,
+                    reason: String,
+                ) {
+                    webSocket.close(1000, null)
                 }
 
                 override fun onClosed(
@@ -416,51 +421,44 @@ private fun VideoStreamView(
                     code: Int,
                     reason: String,
                 ) {
-                    if (code != 1000) report("视频连接已关闭（$code）")
+                    scope.launch {
+                        if (socket === webSocket) {
+                            if (code == 1000) stopped() else report("视频连接已关闭（$code）")
+                        }
+                    }
                 }
             }
-
-        webSocket = WebSocketClient.client.newWebSocket(request, listener)
-
-        // 组件销毁时关闭WebSocket
+        val connection = WebSocketClient.client.newWebSocket(request, listener)
+        socket = connection
         onDispose {
-            Timber.d("关闭WebSocket连接")
-            webSocket?.close(1000, "用户离开页面")
-            webSocket = null
+            socket = null
+            connection.close(1000, null)
         }
     }
 
-    Column(
-        modifier = Modifier.fillMaxSize(),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
+    Column(modifier = Modifier.fillMaxSize()) {
         val frame = bitmap
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            IconButton(onClick = {
-                webSocket?.send("request_test_frame")
-                Timber.d("已发送测试帧请求")
-            }) {
-                Icon(Icons.Default.Refresh, contentDescription = "请求测试帧", tint = MiuixTheme.colorScheme.primary)
+            IconButton(onClick = { socket?.send("request_test_frame") }, modifier = Modifier.size(48.dp)) {
+                Icon(MiuixIcons.Refresh, contentDescription = "请求测试帧", tint = MiuixTheme.colorScheme.primary)
             }
             Text(
-                text = if (frame == null) "已接收 $messageCount 条消息" else "已接收 $messageCount 帧画面",
+                text = if (frame == null) "已收 $messageCount 条消息" else "已收 $frameCount 帧",
                 modifier = Modifier.weight(1f),
                 style = MiuixTheme.textStyles.body2,
                 textAlign = TextAlign.Center,
             )
             IconButton(onClick = {
-                webSocket?.close(1000, "用户手动关闭")
-                webSocket = null
+                socket = null
                 onClose()
-            }) {
-                Icon(Icons.Default.Close, contentDescription = "关闭视频流", tint = MiuixTheme.colorScheme.error)
+            }, modifier = Modifier.size(48.dp)) {
+                Icon(MiuixIcons.Close, contentDescription = "关闭视频流", tint = MiuixTheme.colorScheme.error)
             }
         }
-
         if (frame != null) {
             Image(
                 bitmap = frame.asImageBitmap(),
@@ -475,55 +473,26 @@ private fun VideoStreamView(
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 CircularProgressIndicator()
-                Text("等待视频流数据…", style = MiuixTheme.textStyles.body1, textAlign = TextAlign.Center)
-                if (lastMessage.isNotEmpty()) {
-                    Text(
-                        "最后消息：$lastMessage",
-                        style = MiuixTheme.textStyles.body2,
-                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                    )
-                }
+                Text("等待视频画面…", style = MiuixTheme.textStyles.body1, textAlign = TextAlign.Center)
                 if (errorMessage.isNotEmpty()) {
-                    Text(
-                        text = "错误：$errorMessage",
-                        style = MiuixTheme.textStyles.body2,
-                        color = MiuixTheme.colorScheme.error,
-                    )
+                    Text(errorMessage, style = MiuixTheme.textStyles.body2, color = MiuixTheme.colorScheme.error)
                 }
             }
         }
     }
 }
 
+private val jpegHeader = byteArrayOf(0xff.toByte(), 0xd8.toByte())
+private val pngHeader = byteArrayOf(0x89.toByte(), 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a)
+
 private fun decodeTextFrame(text: String): Bitmap? {
-    if (text.startsWith("data:image")) {
-        decodeBase64Image(text.substringAfter(','))?.let { return it }
-    }
-
-    if (text.startsWith("{")) {
-        val image = JSONObject(text).optString("image")
-        return if (image.isEmpty()) null else decodeBase64Image(image.substringAfter(','))
-    }
-    return decodeBase64Image(text)
-}
-
-private fun decodeBase64Image(encoded: String): Bitmap? {
+    val encoded =
+        when {
+            text.startsWith("{") -> JSONObject(text).optString("image").substringAfter(',')
+            text.startsWith("data:image") -> text.substringAfter(',')
+            else -> text
+        }
+    if (encoded.isEmpty()) return null
     val bytes = Base64.decode(encoded, Base64.DEFAULT)
     return BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
-}
-
-// 检查字节数组是否为JPEG格式
-private fun isJPEG(bytes: ByteArray): Boolean = bytes.size >= 2 && bytes[0] == 0xFF.toByte() && bytes[1] == 0xD8.toByte()
-
-// 检查字节数组是否为PNG格式
-private fun isPNG(bytes: ByteArray): Boolean {
-    return bytes.size >= 8 &&
-        bytes[0] == 0x89.toByte() &&
-        bytes[1].toInt() == 0x50 && // P
-        bytes[2].toInt() == 0x4E && // N
-        bytes[3].toInt() == 0x47 && // G
-        bytes[4].toInt() == 0x0D && // CR
-        bytes[5].toInt() == 0x0A && // LF
-        bytes[6].toInt() == 0x1A && // Ctrl+Z
-        bytes[7].toInt() == 0x0A // LF
 }

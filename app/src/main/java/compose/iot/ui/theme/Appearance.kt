@@ -11,7 +11,6 @@ internal enum class ThemeMode { SYSTEM, LIGHT, DARK }
 
 @Immutable
 internal data class Appearance(
-    val miuix: Boolean = true,
     val mode: ThemeMode = ThemeMode.SYSTEM,
     val monet: Boolean = false,
     val hue: Int = -1,
@@ -55,7 +54,6 @@ internal class AppearanceStore(
     private val dynamicColor = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
     var value by mutableStateOf(
         Appearance(
-            miuix = prefs.getBoolean("miuix", true),
             mode = ThemeMode.entries.getOrNull(prefs.getInt("themeMode", 0)) ?: ThemeMode.SYSTEM,
             monet = prefs.getBoolean("monet", false),
             hue = prefs.getInt("accentHue", -1),
@@ -76,7 +74,6 @@ internal class AppearanceStore(
         if (next == value) return
         value = next
         prefs.edit {
-            putBoolean("miuix", next.miuix)
             putInt("themeMode", next.mode.ordinal)
             putBoolean("monet", next.monet)
             putInt("accentHue", next.hue)

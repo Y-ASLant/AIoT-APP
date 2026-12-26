@@ -7,7 +7,6 @@ import androidx.compose.foundation.text.BasicSecureTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.TextObfuscationMode
-import androidx.compose.material3.SecureTextField
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -25,7 +24,7 @@ import androidx.navigation.NavController
 import compose.iot.ui.design.AppCard
 import compose.iot.ui.design.AppSwitchPreference
 import compose.iot.ui.design.AppTopBar
-import compose.iot.ui.theme.LocalAppearance
+import compose.iot.ui.design.actionRadius
 import top.yukonga.miuix.kmp.basic.*
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.extended.Lock
@@ -57,18 +56,6 @@ internal fun CredentialField(
     imeAction: ImeAction = ImeAction.Done,
 ) {
     val options = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = imeAction, autoCorrectEnabled = false)
-    if (!LocalAppearance.current.miuix) {
-        SecureTextField(
-            state = state,
-            enabled = enabled,
-            modifier = Modifier.fillMaxWidth(),
-            label = { androidx.compose.material3.Text(label) },
-            leadingIcon = { androidx.compose.material3.Icon(MiuixIcons.Lock, null) },
-            textObfuscationMode = TextObfuscationMode.Hidden,
-            keyboardOptions = options,
-        )
-        return
-    }
     val colors = MiuixTheme.colorScheme
     val interaction = remember { MutableInteractionSource() }
     val focused by interaction.collectIsFocusedAsState()
@@ -86,9 +73,9 @@ internal fun CredentialField(
             Row(
                 modifier =
                     Modifier
-                        .squircleSurface(if (focused) colors.primary else colors.secondaryContainer, TextFieldDefaults.CornerRadius)
+                        .squircleSurface(if (focused) colors.primary else colors.secondaryContainer, actionRadius)
                         .padding(2.dp)
-                        .squircleSurface(colors.secondaryContainer, TextFieldDefaults.CornerRadius - 2.dp)
+                        .squircleSurface(colors.secondaryContainer, actionRadius - 2.dp)
                         .heightIn(min = 52.dp)
                         .padding(horizontal = 14.dp, vertical = 8.dp),
                 horizontalArrangement = Arrangement.spacedBy(10.dp),

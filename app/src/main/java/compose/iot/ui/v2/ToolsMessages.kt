@@ -21,11 +21,14 @@ import compose.iot.core.validTopic
 import compose.iot.ui.components.*
 import compose.iot.ui.design.AppButton
 import compose.iot.ui.design.AppCard
+import compose.iot.ui.design.AppSwitchPreference
 import compose.iot.ui.design.AppTextField
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonPrimitive
 import top.yukonga.miuix.kmp.basic.*
+import top.yukonga.miuix.kmp.icon.MiuixIcons
+import top.yukonga.miuix.kmp.icon.extended.Send
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 // Keep drafts in this source's composition, never in preferences or saved instance state.
@@ -48,6 +51,7 @@ internal fun PublishEditor(
     var confirm by remember { mutableStateOf(false) }
     val valid = remember(draft.topic) { validTopic(draft.topic) }
     val invalid = draft.topic.isNotEmpty() && !valid
+    val clearsRetained = draft.retain && draft.payload.isEmpty()
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         AppCard(Modifier.fillMaxWidth()) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -58,7 +62,7 @@ internal fun PublishEditor(
                     modifier = Modifier.fillMaxWidth().semantics { if (invalid) error("发布主题无效") },
                     singleLine = true,
                 )
-                DeviceHint(if (invalid) "发布主题无效，请检查格式，不能包含 + 或 #。" else "发布主题不能包含 + 或 #。", error = invalid)
+                if (invalid) DeviceHint("发布 Topic 无效，不能包含 + 或 #。", error = true)
                 AppTextField(
                     value = draft.payload,
                     onValueChange = { draft.payload = it },
@@ -73,21 +77,26 @@ internal fun PublishEditor(
                     }
                 }
             }
+            HorizontalDivider(Modifier.padding(horizontal = 16.dp))
+            AppSwitchPreference(
+                title = "保留消息（Retain）",
+                summary = "服务器会向后续订阅者发送保留值。",
+                checked = draft.retain,
+                onCheckedChange = { draft.retain = it },
+            )
         }
-        ConnectionSwitchCard(
-            title = "保留消息（Retain）",
-            description = "服务器将向后续订阅者发送这条消息。保留空消息会清除该主题的保留值。",
-            checked = draft.retain,
-            onCheckedChange = { draft.retain = it },
-        )
+        if (clearsRetained) DeviceHint("发送空消息将清除该 Topic 的保留值。", error = true)
+        if (!connected) DeviceHint("连接 MQTT 后才能发送。", error = true)
         AppButton(
             onClick = { confirm = true },
             modifier = Modifier.fillMaxWidth(),
             enabled = valid && connected,
             colors = ButtonDefaults.buttonColorsPrimary(),
-        ) { Text("发送消息") }
-        if (!connected) DeviceHint("请先连接 MQTT 服务。", error = true)
-        DeviceHint("发送后请在消息监视中检查设备回报。遗嘱消息可在编辑数据源时设置。")
+        ) {
+            Icon(MiuixIcons.Send, null, Modifier.size(20.dp))
+            Spacer(Modifier.width(8.dp))
+            Text("发送消息")
+        }
     }
     if (confirm) {
         ActionDialog(
@@ -96,7 +105,7 @@ internal fun PublishEditor(
             confirmText = "确认发送",
             confirmEnabled = valid && connected,
             cancelText = "取消",
-            destructive = draft.retain && draft.payload.isEmpty(),
+            destructive = clearsRetained,
             onConfirm = {
                 confirm = false
                 hub.publish(source.id, draft.topic, draft.payload, draft.qos, draft.retain)
@@ -105,7 +114,7 @@ internal fun PublishEditor(
             DeviceHint("${source.name} · QoS ${draft.qos}")
             Text(draft.topic, style = MiuixTheme.textStyles.headline2)
             when {
-                draft.retain && draft.payload.isEmpty() -> DeviceHint("将清除该主题的保留消息！", error = true)
+                clearsRetained -> DeviceHint("将清除该主题的保留消息！", error = true)
                 draft.retain -> DeviceHint("将替换该主题的保留消息。", error = true)
                 else -> DeviceHint("不保留消息。")
             }
@@ -192,8 +201,9 @@ internal fun MessageDialog(
         context.getSystemService(ClipboardManager::class.java)?.setPrimaryClip(clip)
         if (Build.VERSION.SDK_INT < 33) hub.notify("已复制")
     }
-    ActionDialog(title = "${entry.kind}详情", onDismiss = close, confirmText = "关闭") {
-        DeviceHint("记录已脱敏，过长的内容可能被截断。")
+    val title = if (entry.kind == "诊断") "诊断详情" else "${entry.kind}消息"
+    ActionDialog(title = title, onDismiss = close, confirmText = "关闭") {
+        DeviceHint("内容已脱敏，长消息可能被截断。")
         if (entry.topic.isNotEmpty()) {
             SelectionContainer { Text(entry.topic, style = MiuixTheme.textStyles.headline2) }
         }

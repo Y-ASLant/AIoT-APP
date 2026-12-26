@@ -70,16 +70,28 @@ internal fun TileEditor(
     var style by rememberSaveable { mutableStateOf(existing?.style ?: Style.FILLED) }
     var width by rememberSaveable { mutableIntStateOf(existing?.width ?: if (control == Control.VIDEO) 2 else 1) }
     val point = workspace.points.find { it.id == pointId }
+    val videoOnly = workspace.points.isEmpty() && control == Control.VIDEO
+    val supported =
+        remember(point, workspace.devices, workspace.sources) {
+            point?.let { workspace.sourceFor(it)?.protocol }?.let { point.controls(it) }
+        }
     val issue =
         when {
             control == Control.VIDEO -> null
             point == null -> "请先添加并选择数据点。"
             control.actuator && !point.writable -> "此数据点只读，请改用可写点或在设备页开启控制。"
             control == Control.SELECT && point.options.isEmpty() -> "请先在设备页为此数据点设置选项。"
+            supported == null -> "数据源不可用，请重新选择数据点。"
+            control !in supported -> "该数据点不支持此控件，请更换控件或数据点。"
             else -> null
         }
     AppSheet(
-        title = if (existing == null) "添加控件" else "编辑控件",
+        title =
+            when {
+                existing != null -> "编辑控件"
+                videoOnly -> "添加视频控件"
+                else -> "添加控件"
+            },
         onDismissRequest = onDismiss,
         insideMargin = DpSize(20.dp, 0.dp),
         endAction =
@@ -94,7 +106,7 @@ internal fun TileEditor(
                 modifier = Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()).padding(bottom = 12.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                ControlPicker(Control.entries, control) { control = it }
+                if (!videoOnly) ControlPicker(Control.entries, control) { control = it }
                 if (control != Control.VIDEO && workspace.points.isNotEmpty()) {
                     PointPicker(workspace, point) { pointId = it.id }
                 }

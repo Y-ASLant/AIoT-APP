@@ -16,7 +16,7 @@ import compose.iot.ui.design.AppSwitchPreference
 fun SwitchCardContent(
     isOn: Boolean,
     isLoading: Boolean,
-    label: String = if (isOn) "开启" else "关闭",
+    label: String = if (isOn) "已开启" else "已关闭",
     onToggle: (Boolean) -> Unit,
 ) {
     AppSwitchPreference(
@@ -24,6 +24,6 @@ fun SwitchCardContent(
         checked = isOn,
         enabled = !isLoading,
         onCheckedChange = onToggle,
-        insideMargin = PaddingValues(0.dp),
+        insideMargin = PaddingValues(vertical = 4.dp),
     )
 }

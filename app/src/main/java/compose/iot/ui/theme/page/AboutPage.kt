@@ -103,7 +103,7 @@ fun AboutPage(navController: NavController) {
                     modifier = Modifier.size(64.dp),
                     tint = MiuixTheme.colorScheme.primary,
                 )
-                Text("AIOT Compose", style = MiuixTheme.textStyles.title2, textAlign = TextAlign.Center)
+                Text("AIoT", style = MiuixTheme.textStyles.title2, textAlign = TextAlign.Center)
                 Text("物联网数据监控平台", style = MiuixTheme.textStyles.body1, textAlign = TextAlign.Center)
                 Text(
                     text = "版本 $currentVersionName (${versionCode ?: "-"})",
@@ -131,7 +131,7 @@ fun AboutPage(navController: NavController) {
                 )
                 BasicComponent(
                     title = "关于此工具",
-                    summary = "支持 MQTT 与 Home Assistant，可自定义仪表盘、查看实时数据和历史记录。支持 MIUIX 和 Material 3 Expressive 两种风格。",
+                    summary = "通过 MQTT 与 Home Assistant 连接设备，自定义仪表盘、查看实时数据和历史记录。界面基于 Miuix。",
                 )
             }
             Column {

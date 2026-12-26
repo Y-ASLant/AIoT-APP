@@ -2,10 +2,12 @@ package compose.iot.ui.v2
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.progressSemantics
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
@@ -24,6 +26,7 @@ import compose.iot.core.*
 import compose.iot.ui.components.*
 import compose.iot.ui.design.AppButton
 import compose.iot.ui.design.AppTextButton
+import compose.iot.ui.design.StatusDot
 import top.yukonga.miuix.kmp.basic.*
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import java.time.Instant
@@ -47,7 +50,7 @@ internal fun PointControls(
     val busy = command == Command.SENDING
 
     fun send(payload: String) = hub.send(point.id, payload)
-    if (control != Control.LOG) SensorCardContent(value, point.unit)
+    if (!control.actuator && control != Control.LOG && value != null) SensorCardContent(value, point.unit)
     when (control) {
         Control.VALUE, Control.VIDEO -> {}
 
@@ -56,8 +59,8 @@ internal fun PointControls(
             if (numeric != null) {
                 val fraction = ((numeric - point.min) / (point.max.toDouble() - point.min)).coerceIn(0.0, 1.0)
                 Meter(control, fraction.toFloat(), showPercent = point.unit != "%")
-            } else if (value != null) {
-                Text("未收到数值", style = MiuixTheme.textStyles.footnote1, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
+            } else if (value != null && value != "unknown") {
+                Text("上报值不是数字", style = MiuixTheme.textStyles.footnote1, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
             }
         }
 
@@ -71,10 +74,10 @@ internal fun PointControls(
                 }
             Row(
                 Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Box(Modifier.size(24.dp).background(color, CircleShape))
+                StatusDot(color)
                 Text(
                     when (state) {
                         true -> "开启"
@@ -101,14 +104,16 @@ internal fun PointControls(
                         onClick = { send(off) },
                         enabled = enabled && !busy,
                         modifier = Modifier.weight(1f),
-                        insideMargin = PaddingValues(horizontal = 4.dp, vertical = 12.dp),
+                        minHeight = 48.dp,
+                        insideMargin = PaddingValues(4.dp),
                     )
                     AppTextButton(
                         text = "开启",
                         onClick = { send(on) },
                         enabled = enabled && !busy,
                         modifier = Modifier.weight(1f),
-                        insideMargin = PaddingValues(horizontal = 4.dp, vertical = 12.dp),
+                        minHeight = 48.dp,
+                        insideMargin = PaddingValues(4.dp),
                         colors = ButtonDefaults.textButtonColorsPrimary(),
                     )
                 }
@@ -141,18 +146,20 @@ internal fun PointControls(
         }
 
         Control.SELECT -> {
+            val label = if (point.unit.isBlank()) "选择并发送" else "选择并发送（${point.unit}）"
             if (point.options.isEmpty()) {
                 Text("请在设备页配置选项。")
             } else if (!enabled || busy) {
                 BasicComponent(
-                    title = "选择并发送",
+                    title = label,
+                    summary = value,
                     enabled = false,
                     modifier = Modifier.semantics { disabled() },
                     insideMargin = PaddingValues(0.dp),
                 )
             } else {
                 OptionPicker(
-                    label = "选择并发送",
+                    label = label,
                     value = value.orEmpty(),
                     choices = point.options,
                     framed = false,
@@ -163,6 +170,15 @@ internal fun PointControls(
         Control.DIRECTION, Control.JOYSTICK -> {
             MotionPad(control, enabled) { hub.send(point.id, it, motion = true) }
         }
+    }
+    // A fresh report must not move a slider or motion pad under the user's finger.
+    if (value != null && control.actuator && (control != Control.SELECT || point.options.isEmpty())) {
+        Text(
+            if (point.unit.isBlank()) "上报值  $value" else "上报值  $value ${point.unit}",
+            style = MiuixTheme.textStyles.body2,
+            maxLines = 3,
+            overflow = TextOverflow.Ellipsis,
+        )
     }
 }
 
@@ -203,8 +219,14 @@ private fun Meter(
     val label = "${(fraction * 100).roundToInt()}%"
     when (control) {
         Control.PROGRESS -> {
-            LinearProgressIndicator(progress = fraction, modifier = Modifier.fillMaxWidth())
-            if (showPercent) Text(label, style = MiuixTheme.textStyles.subtitle)
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                LinearProgressIndicator(progress = fraction, modifier = Modifier.weight(1f))
+                if (showPercent) Text(label, style = MiuixTheme.textStyles.subtitle)
+            }
         }
 
         Control.GAUGE -> {
@@ -260,7 +282,7 @@ private fun HistoryPreview(
         TrendChart(samples, Modifier.fillMaxWidth(), staleSeconds = point.staleSeconds)
     } else {
         val clock = remember { DateTimeFormatter.ofPattern("HH:mm:ss").withZone(ZoneId.systemDefault()) }
-        if (samples.isEmpty()) SensorCardContent(reading?.value, point.unit)
+        if (samples.isEmpty() && reading != null) SensorCardContent(reading.value, point.unit)
         samples.forEach { sample ->
             val time = if (sample.time > 0) clock.format(Instant.ofEpochMilli(sample.time)) else "时间未知"
             Text("$time  ${sample.value}", maxLines = 3, overflow = TextOverflow.Ellipsis, style = MiuixTheme.textStyles.footnote1)
@@ -282,11 +304,17 @@ private fun ColorPicker(
                 ?.toIntOrNull(16)
                 ?.takeIf { it in 0..0xffffff } ?: 0
         }
-    var draft by remember { mutableStateOf<Int?>(null) }
+    var draft by rememberSaveable { mutableStateOf<Int?>(null) }
     val rgb = draft ?: reported
     val hex = "#" + rgb.toString(16).padStart(6, '0').uppercase()
     Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.size(32.dp).background(Color(rgb or 0xff000000.toInt()), CircleShape).semantics { contentDescription = "预览色" })
+        Box(
+            Modifier
+                .size(28.dp)
+                .background(Color(rgb or 0xff000000.toInt()), CircleShape)
+                .border(1.dp, MiuixTheme.colorScheme.outline, CircleShape)
+                .semantics { contentDescription = "预览色" },
+        )
         Text(hex, style = MiuixTheme.textStyles.headline2)
     }
     ColorChannelSlider("红", rgb shr 16) { draft = (rgb and 0x00ffff) or (it shl 16) }
@@ -299,6 +327,7 @@ private fun ColorPicker(
         },
         enabled = enabled,
         modifier = Modifier.fillMaxWidth(),
+        minHeight = 48.dp,
         colors = ButtonDefaults.buttonColorsPrimary(),
     ) { Text("发送颜色", style = MiuixTheme.textStyles.button) }
 }

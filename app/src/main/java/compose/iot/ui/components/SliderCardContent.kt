@@ -4,8 +4,10 @@ import android.os.SystemClock
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.PointerEventPass
@@ -14,8 +16,12 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.currentStateAsState
 import compose.iot.core.Point
-import compose.iot.ui.design.AppSlider
+import top.yukonga.miuix.kmp.basic.Slider
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import java.math.RoundingMode
@@ -56,27 +62,30 @@ fun SliderCardContent(
     val scale = remember(min, max, point.step) { SliderScale(min, max, point.step) }
     val reported = externalValue?.coerceIn(min, max) ?: min
     val range = remember(min, max) { min..max }
-    val active = enabled && LocalWindowInfo.current.isWindowFocused
+    val lifecycle by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
+    val active = enabled && lifecycle.isAtLeast(Lifecycle.State.RESUMED) && LocalWindowInfo.current.isWindowFocused
     var draft by remember(scale, active) { mutableStateOf<String?>(null) }
     var sent by remember(scale, active) { mutableStateOf<String?>(null) }
     var lastSend by remember(scale, active) { mutableLongStateOf(0L) }
     var released by remember(scale, active) { mutableStateOf(false) }
     val current = draft?.toFloat() ?: reported
 
-    AppSlider(
+    Slider(
         value = current,
         valueRange = range,
         enabled = active,
         modifier =
             Modifier
+                .padding(vertical = 10.dp)
                 // Miuix also ends a drag on cancellation. Only a real pointer up commits a draft.
                 .pointerInput(scale, active) {
                     if (!active) return@pointerInput
                     awaitEachGesture {
-                        awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                        val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
                         released = false
                         while (true) {
                             val change = awaitPointerEvent(PointerEventPass.Initial).changes.singleOrNull() ?: break
+                            if (change.id != down.id) break
                             if (!change.pressed) {
                                 released = change.changedToUp()
                                 break
@@ -94,7 +103,7 @@ fun SliderCardContent(
                         setProgress { target ->
                             if (draft != null || !target.isFinite()) return@setProgress false
                             val value = scale.nearest(target.coerceIn(min, max))
-                            if (value.toFloat() == reported) return@setProgress false
+                            if (value.toFloat() == externalValue) return@setProgress false
                             onSend(value)
                             true
                         }
@@ -122,20 +131,29 @@ fun SliderCardContent(
         },
     )
     val summary = MiuixTheme.colorScheme.onSurfaceVariantSummary
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-        Text(min.toString(), Modifier.weight(1f), style = MiuixTheme.textStyles.footnote1, color = summary)
-        Text(max.toString(), Modifier.weight(1f), textAlign = TextAlign.End, style = MiuixTheme.textStyles.footnote1, color = summary)
+    val caption = MiuixTheme.textStyles.footnote1
+    Column(Modifier.fillMaxWidth()) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(min.toString().removeSuffix(".0"), Modifier.weight(1f), style = caption, color = summary)
+            Text(max.toString().removeSuffix(".0"), Modifier.weight(1f), textAlign = TextAlign.End, style = caption, color = summary)
+        }
+        SwitchCardContent(
+            isOn = continuousMode,
+            isLoading = draft != null,
+            label = "实时发送",
+            onToggle = onToggleContinuousMode,
+        )
+        val target = draft
+        Text(
+            when {
+                target != null -> "目标 $target ${point.unit}"
+                continuousMode -> "所有滑块实时发送"
+                else -> "所有滑块松手发送"
+            },
+            style = caption,
+            color = if (target == null) summary else MiuixTheme.colorScheme.primary,
+        )
     }
-    draft?.let {
-        Text("目标 $it${point.unit}", Modifier.fillMaxWidth(), textAlign = TextAlign.Center, style = MiuixTheme.textStyles.subtitle)
-    }
-    SwitchCardContent(
-        isOn = continuousMode,
-        isLoading = draft != null,
-        label = "实时控制",
-        onToggle = onToggleContinuousMode,
-    )
-    Text(if (continuousMode) "全部滑块实时发送" else "全部滑块松手发送", style = MiuixTheme.textStyles.footnote1, color = summary)
 }
 
 @Composable
@@ -144,15 +162,20 @@ internal fun ColorChannelSlider(
     value: Int,
     onChange: (Int) -> Unit,
 ) {
-    Text("$label · $value", style = MiuixTheme.textStyles.footnote1)
-    AppSlider(
-        value = value.toFloat(),
-        valueRange = 0f..255f,
-        modifier =
-            Modifier.semantics {
-                contentDescription = label
-                progressBarRangeInfo = ProgressBarRangeInfo(value.toFloat(), 0f..255f, 254)
-            },
-        onValueChange = { onChange(it.roundToInt().coerceIn(0, 255)) },
-    )
+    Column(Modifier.fillMaxWidth()) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            Text(label, style = MiuixTheme.textStyles.body2, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
+            Text(value.toString(), style = MiuixTheme.textStyles.subtitle)
+        }
+        Slider(
+            value = value.toFloat(),
+            valueRange = 0f..255f,
+            modifier =
+                Modifier.padding(vertical = 10.dp).semantics {
+                    contentDescription = label
+                    progressBarRangeInfo = ProgressBarRangeInfo(value.toFloat(), 0f..255f, 254)
+                },
+            onValueChange = { onChange(it.roundToInt().coerceIn(0, 255)) },
+        )
+    }
 }

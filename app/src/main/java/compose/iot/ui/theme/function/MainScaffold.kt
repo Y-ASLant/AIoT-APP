@@ -10,10 +10,6 @@ import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.MediumTopAppBar
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
@@ -22,7 +18,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.Dp
@@ -31,6 +26,8 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavController
 import compose.iot.core.Hub
+import compose.iot.core.Protocol
+import compose.iot.ui.design.PageHeader
 import compose.iot.ui.theme.LocalAppearance
 import compose.iot.ui.theme.page.SettingsPage
 import compose.iot.ui.v2.BoardsPage
@@ -44,9 +41,7 @@ import top.yukonga.miuix.kmp.icon.extended.GridView
 import top.yukonga.miuix.kmp.icon.extended.Link
 import top.yukonga.miuix.kmp.icon.extended.Settings
 import top.yukonga.miuix.kmp.icon.extended.Tune
-import androidx.compose.material3.NavigationRail as MaterialRail
-import androidx.compose.material3.NavigationRailItem as MaterialRailItem
-import androidx.compose.material3.TopAppBarDefaults as MaterialAppBarDefaults
+import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 internal enum class Tab(
     val label: String,
@@ -68,14 +63,14 @@ fun MainScaffold(
     snackbar: SnackbarHostState,
 ) {
     var selected by rememberSaveable { mutableStateOf(Tab.BOARDS) }
+    var requestedProtocol by rememberSaveable { mutableStateOf<Protocol?>(null) }
     val saved = rememberSaveableStateHolder()
     val appearance = LocalAppearance.current
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
-    val surface = MaterialTheme.colorScheme.surface
+    val surface = MiuixTheme.colorScheme.surface
     val typing = WindowInsets.isImeVisible
     BoxWithConstraints(Modifier.fillMaxSize().background(surface)) {
         val wide = maxWidth >= 600.dp
-        val compact = maxHeight < 480.dp || typing
         val showDock = !wide && !typing
         val backdrop = if (showDock && appearance.blur) rememberLayerBackdrop() else null
         Scaffold(
@@ -106,7 +101,18 @@ fun MainScaffold(
                     },
                 ) { tab ->
                     saved.SaveableStateProvider(tab.name) {
-                        MainPage(tab, compact, insets.calculateBottomPadding(), navController, hub) { selected = Tab.DEVICES }
+                        MainPage(
+                            tab = tab,
+                            bottomSpace = insets.calculateBottomPadding(),
+                            navController = navController,
+                            hub = hub,
+                            requestedProtocol = requestedProtocol,
+                            onRequestHandled = { requestedProtocol = null },
+                            openDevices = { protocol ->
+                                requestedProtocol = protocol
+                                selected = Tab.DEVICES
+                            },
+                        )
                     }
                 }
             }
@@ -127,72 +133,43 @@ private fun SideNavigation(
             onSelect(tab)
         }
     }
-    if (LocalAppearance.current.miuix) {
-        NavigationRail(modifier = Modifier.navigationBarsPadding(), defaultWindowInsetsPadding = false) {
-            Tab.entries.forEach { tab -> NavigationRailItem(selected == tab, { select(tab) }, tab.icon, tab.label) }
-        }
-    } else {
-        MaterialRail(windowInsets = WindowInsets.navigationBars) {
-            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Tab.entries.forEach { tab ->
-                    MaterialRailItem(
-                        selected = selected == tab,
-                        onClick = { select(tab) },
-                        icon = { androidx.compose.material3.Icon(tab.icon, null) },
-                        label = { androidx.compose.material3.Text(tab.label) },
-                    )
-                }
-            }
-        }
+    NavigationRail(modifier = Modifier.navigationBarsPadding(), defaultWindowInsetsPadding = false) {
+        Tab.entries.forEach { tab -> NavigationRailItem(selected == tab, { select(tab) }, tab.icon, tab.label) }
     }
 }
 
 @Composable
 private fun MainPage(
     tab: Tab,
-    compact: Boolean,
     bottomSpace: Dp,
     navController: NavController,
     hub: Hub,
-    openDevices: () -> Unit,
+    requestedProtocol: Protocol?,
+    onRequestHandled: () -> Unit,
+    openDevices: (Protocol?) -> Unit,
 ) {
     val openTransfer = { navController.navigate("transfer") }
+    val openVideo = { navController.navigate("video_stream") }
     if (tab == Tab.BOARDS) {
         BoardsPage(
             hub = hub,
             bottomSpace = bottomSpace,
-            onDevices = openDevices,
+            onDevices = { openDevices(null) },
+            onConnect = openDevices,
             onTransfer = openTransfer,
+            onVideo = openVideo,
             onHistory = { navController.navigate("history/${Uri.encode(it)}") },
             onAlerts = { navController.navigate("alerts/${Uri.encode(it)}") },
         )
         return
     }
-    val mi = LocalAppearance.current.miuix
-    val miScroll = if (mi && !compact) MiuixScrollBehavior() else null
-    val materialScroll = if (!mi && !compact) MaterialAppBarDefaults.exitUntilCollapsedScrollBehavior() else null
-    val scroll = miScroll?.nestedScrollConnection ?: materialScroll?.nestedScrollConnection
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         Column(Modifier.widthIn(max = 760.dp).fillMaxSize()) {
-            if (miScroll != null) {
-                TopAppBar(title = tab.label, scrollBehavior = miScroll, defaultWindowInsetsPadding = false)
-            } else if (materialScroll != null) {
-                MediumTopAppBar(
-                    title = { androidx.compose.material3.Text(tab.label) },
-                    windowInsets = WindowInsets(0),
-                    scrollBehavior = materialScroll,
-                )
-            }
-            Box(
-                Modifier
-                    .weight(1f)
-                    .fillMaxWidth()
-                    .clipToBounds()
-                    .then(if (scroll != null) Modifier.nestedScroll(scroll) else Modifier),
-            ) {
+            PageHeader(tab.label)
+            Box(Modifier.weight(1f).fillMaxWidth().clipToBounds()) {
                 when (tab) {
-                    Tab.DEVICES -> DevicesPage(hub, bottomSpace, openTransfer)
-                    Tab.TOOLS -> ToolsPage(hub, bottomSpace, openDevices) { navController.navigate("video_stream") }
+                    Tab.DEVICES -> DevicesPage(hub, bottomSpace, openTransfer, requestedProtocol, onRequestHandled)
+                    Tab.TOOLS -> ToolsPage(hub, bottomSpace, { openDevices(null) }, openVideo)
                     Tab.SETTINGS -> SettingsPage(navController, bottomSpace)
                     Tab.BOARDS -> Unit
                 }

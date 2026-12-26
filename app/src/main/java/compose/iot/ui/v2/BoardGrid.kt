@@ -2,50 +2,43 @@
 package compose.iot.ui.v2
 
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.grid.*
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.KeyboardArrowDown
-import androidx.compose.material.icons.filled.KeyboardArrowUp
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.disabled
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import compose.iot.core.*
-import compose.iot.ui.components.LinkButton
 import compose.iot.ui.components.actuator
 import compose.iot.ui.design.AppCard
 import compose.iot.ui.design.AppTextButton
+import compose.iot.ui.design.StatusDot
 import compose.iot.ui.design.themeCardRadius
-import compose.iot.ui.theme.LocalAppearance
 import compose.iot.ui.theme.page.video.VideoTile
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import top.yukonga.miuix.kmp.basic.*
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.*
+import top.yukonga.miuix.kmp.icon.extended.ChevronForward
+import top.yukonga.miuix.kmp.icon.extended.Edit
+import top.yukonga.miuix.kmp.icon.extended.Sort
 import top.yukonga.miuix.kmp.squircle.squircleBorder
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import kotlin.math.roundToInt
@@ -110,9 +103,10 @@ internal fun BoardGrid(
     onResize: (Tile) -> Unit,
     onHistory: (String) -> Unit,
     onAlerts: (String) -> Unit,
+    onVideo: () -> Unit,
 ) {
-    val gap = if (LocalAppearance.current.miuix) 12.dp else 8.dp
     val drag = remember(grid, editing, board.tiles) { BoardDrag(grid) }
+    val moveTile by rememberUpdatedState(onMove)
     val edge = with(LocalDensity.current) { 48.dp.toPx() }
     val columnWidth = with(LocalDensity.current) { maxOf(172.dp, 16.sp.toDp() * 10) }
     val bindings =
@@ -134,7 +128,7 @@ internal fun BoardGrid(
                     onDragStart = drag::start,
                     onDragCancel = drag::clear,
                     onDragEnd = {
-                        if (drag.from >= 0 && drag.to >= 0 && drag.from != drag.to) onMove(drag.from, drag.to)
+                        if (drag.from >= 0 && drag.to >= 0 && drag.from != drag.to) moveTile(drag.from, drag.to)
                         drag.clear()
                     },
                     onDrag = { change, _ ->
@@ -154,8 +148,8 @@ internal fun BoardGrid(
             state = grid,
             modifier = Modifier.fillMaxSize().then(gestures),
             contentPadding = contentPadding,
-            verticalArrangement = Arrangement.spacedBy(gap),
-            horizontalArrangement = Arrangement.spacedBy(gap),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             item(span = { GridItemSpan(maxLineSpan) }) { overview() }
             itemsIndexed(
@@ -166,37 +160,30 @@ internal fun BoardGrid(
                 val binding = bindings[tile.pointId]
                 val title = tile.title.ifBlank { binding?.point?.name ?: tile.control.label }
                 BoardCard(tile.style, dragging = index == drag.from, target = index == drag.to) {
-                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        val glyph =
-                            when {
-                                editing -> MiuixIcons.Sort
-                                tile.control == Control.VIDEO -> MiuixIcons.ScreenMirroring
-                                tile.control.actuator -> MiuixIcons.Tune
-                                tile.control == Control.LOG -> MiuixIcons.ListView
-                                else -> MiuixIcons.GridView
-                            }
-                        Icon(glyph, null, Modifier.size(20.dp), tint = MiuixTheme.colorScheme.primary)
-                        Spacer(Modifier.width(7.dp))
-                        Text(
-                            title,
-                            Modifier.weight(1f),
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
-                            style = MiuixTheme.textStyles.headline1,
-                            fontWeight = FontWeight.Medium,
-                        )
-                        IconButton(onClick = { onEdit(tile.id) }, modifier = Modifier.size(48.dp)) {
-                            Icon(MiuixIcons.Edit, "编辑控件：$title", Modifier.size(20.dp), tint = MiuixTheme.colorScheme.onSurfaceVariantSummary)
+                    if (editing || tile.control == Control.VIDEO || binding == null) {
+                        Row(
+                            Modifier.fillMaxWidth().padding(start = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            if (editing) Icon(MiuixIcons.Sort, null, Modifier.size(18.dp), tint = MiuixTheme.colorScheme.primary)
+                            TileTitle(title, Modifier.weight(1f))
+                            EditTileButton(title) { onEdit(tile.id) }
                         }
                     }
                     when {
                         editing -> {
                             Text(
                                 "${index + 1} · ${tile.control.label} · ${tile.width} 列",
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
                                 style = MiuixTheme.textStyles.footnote1,
                                 color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                             )
-                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            Row(
+                                Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
                                 MoveTileButton(title, forward = true, enabled = index > 0) { onMove(index, index - 1) }
                                 AppTextButton(
                                     text = if (tile.width == 1) "加宽" else "缩窄",
@@ -213,17 +200,23 @@ internal fun BoardGrid(
                             BoxWithConstraints(Modifier.fillMaxWidth()) {
                                 // The player scrolls its status pane inside the grid's unbounded item.
                                 val height = (maxWidth * 9f / 16f + 64.dp).coerceIn(240.dp, 480.dp)
-                                VideoTile(Modifier.fillMaxWidth().height(height))
+                                VideoTile(onVideo, Modifier.fillMaxWidth().height(height))
                             }
                         }
 
                         binding == null -> {
-                            Text("数据点不存在，请重新绑定。")
+                            Text(
+                                "数据点不存在，请重新绑定。",
+                                Modifier.padding(start = 8.dp, end = 8.dp, bottom = 12.dp),
+                                style = MiuixTheme.textStyles.body2,
+                                color = MiuixTheme.colorScheme.error,
+                            )
                         }
 
                         else -> {
                             key(tile.pointId, tile.control) {
                                 BoundContent(
+                                    title = title,
                                     binding = binding,
                                     control = tile.control,
                                     hub = hub,
@@ -233,6 +226,7 @@ internal fun BoardGrid(
                                     command = commands[tile.pointId],
                                     continuous = continuous,
                                     onContinuous = onContinuous,
+                                    onEdit = { onEdit(tile.id) },
                                     onHistory = onHistory,
                                     onAlerts = onAlerts,
                                 )
@@ -262,8 +256,16 @@ internal fun BoardGrid(
             if (drag.to >= 0) {
                 AppCard(
                     modifier =
-                        Modifier.offset {
-                            IntOffset((drag.cursor.x - 48.dp.toPx()).roundToInt().coerceAtLeast(0), (drag.cursor.y - 60.dp.toPx()).roundToInt().coerceAtLeast(0))
+                        Modifier.layout { measurable, constraints ->
+                            val hint = measurable.measure(constraints)
+                            layout(hint.width, hint.height) {
+                                val x = (drag.cursor.x - hint.width / 2f).roundToInt()
+                                val y = (drag.cursor.y - hint.height - 12.dp.toPx()).roundToInt()
+                                hint.place(
+                                    x.coerceIn(0, constraints.maxWidth - hint.width),
+                                    y.coerceIn(0, constraints.maxHeight - hint.height),
+                                )
+                            }
                         },
                     colors = CardDefaults.defaultColors(color = MiuixTheme.colorScheme.primary, contentColor = MiuixTheme.colorScheme.onPrimary),
                     insideMargin = PaddingValues(12.dp),
@@ -272,6 +274,31 @@ internal fun BoardGrid(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun TileTitle(
+    title: String,
+    modifier: Modifier,
+) {
+    Text(
+        title,
+        modifier.semantics { heading() },
+        maxLines = 2,
+        overflow = TextOverflow.Ellipsis,
+        style = MiuixTheme.textStyles.headline1,
+        fontWeight = FontWeight.SemiBold,
+    )
+}
+
+@Composable
+private fun EditTileButton(
+    title: String,
+    onClick: () -> Unit,
+) {
+    IconButton(onClick = onClick, modifier = Modifier.size(48.dp)) {
+        Icon(MiuixIcons.Edit, "编辑控件：$title", Modifier.size(20.dp), tint = MiuixTheme.colorScheme.onSurfaceVariantSummary)
     }
 }
 
@@ -288,7 +315,8 @@ private fun MoveTileButton(
         modifier = Modifier.size(48.dp).semantics { if (!enabled) disabled() },
     ) {
         Icon(
-            imageVector = if (forward) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
+            imageVector = MiuixIcons.ChevronForward,
+            modifier = Modifier.size(20.dp).rotate(if (forward) -90f else 90f),
             contentDescription = if (forward) "前移：$title" else "后移：$title",
             tint = if (enabled) MiuixTheme.colorScheme.onSurface else MiuixTheme.colorScheme.disabledOnSurface,
         )
@@ -303,50 +331,26 @@ private fun BoardCard(
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val colors = MiuixTheme.colorScheme
-    val material = MaterialTheme.colorScheme
-    val miuix = LocalAppearance.current.miuix
-    val radius by animateDpAsState(
-        if (target && !miuix) themeCardRadius + 6.dp else themeCardRadius,
-        spring(dampingRatio = .72f),
-        label = "tileShape",
-    )
     val background by animateColorAsState(
         when {
-            target -> if (miuix) colors.tertiaryContainer else material.primaryContainer
+            target -> colors.primary.copy(alpha = .16f).compositeOver(colors.surfaceContainer)
             style == Style.MINIMAL -> colors.surface
-            style == Style.HIGHLIGHT -> colors.primary.copy(alpha = .09f).compositeOver(colors.surfaceContainer)
-            miuix -> colors.surfaceContainer
-            else -> material.surfaceContainer
+            style == Style.HIGHLIGHT -> colors.primary.copy(alpha = .08f).compositeOver(colors.surfaceContainer)
+            else -> colors.surfaceContainer
         },
-        tween(if (miuix) 175 else 195),
+        tween(175),
         label = "tileColor",
     )
-    val stroke =
-        when {
-            target -> 3.dp to colors.primary
-            dragging -> 2.dp to colors.onSurfaceVariantSummary
-            style == Style.MINIMAL -> 1.dp to colors.outline
-            style == Style.HIGHLIGHT && miuix -> 1.dp to colors.primary.copy(alpha = .32f)
-            else -> null
-        }
-    val fill =
-        if (!miuix && style == Style.HIGHLIGHT && !target) {
-            Modifier.background(Brush.linearGradient(listOf(material.primaryContainer, material.surfaceContainerHigh)))
-        } else {
-            Modifier
-        }
     val frame =
         when {
-            stroke == null -> fill
-            miuix -> fill.squircleBorder(stroke.first, stroke.second, radius)
-            else -> fill.border(stroke.first, stroke.second, RoundedCornerShape(radius))
+            target -> Modifier.squircleBorder(2.dp, colors.primary, themeCardRadius)
+            dragging -> Modifier.squircleBorder(2.dp, colors.onSurfaceVariantSummary, themeCardRadius)
+            style == Style.MINIMAL -> Modifier.squircleBorder(1.dp, colors.outline, themeCardRadius)
+            style == Style.HIGHLIGHT -> Modifier.squircleBorder(1.dp, colors.primary.copy(alpha = .32f), themeCardRadius)
+            else -> Modifier
         }
-    AppCard(cornerRadius = radius, colors = CardDefaults.defaultColors(color = background)) {
-        Column(
-            frame.fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = 4.dp, bottom = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
-            content = content,
-        )
+    AppCard(cornerRadius = themeCardRadius, colors = CardDefaults.defaultColors(color = background)) {
+        Column(frame.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp), content = content)
     }
 }
 
@@ -358,6 +362,7 @@ private data class Binding(
 
 @Composable
 private fun BoundContent(
+    title: String,
     binding: Binding,
     control: Control,
     hub: Hub,
@@ -367,6 +372,7 @@ private fun BoundContent(
     command: Command?,
     continuous: Boolean,
     onContinuous: (Boolean) -> Unit,
+    onEdit: () -> Unit,
     onHistory: (String) -> Unit,
     onAlerts: (String) -> Unit,
 ) {
@@ -376,52 +382,92 @@ private fun BoundContent(
     val unsafeRetain =
         source?.protocol == Protocol.MQTT && source.retain &&
             (control == Control.JOYSTICK || control == Control.DIRECTION)
+    val colors = MiuixTheme.colorScheme
     val status =
         when {
             !available -> "已停用"
-            connected -> "服务已连接"
+            connected -> "已连接"
             link == Link.CONNECTING -> "连接中"
-            link == Link.RETRYING -> "等待重连"
-            else -> "服务未连接"
+            link == Link.RETRYING -> "重连中"
+            else -> "未连接"
         }
-    val location = "${source?.name.orEmpty()} / ${device?.name.orEmpty()}"
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-        Box(Modifier.size(7.dp).background(if (connected) MiuixTheme.colorScheme.primary else MiuixTheme.colorScheme.outline, CircleShape))
+    val statusColor = if (connected) colors.primary else colors.onSurfaceVariantSummary
+    Column(
+        Modifier.fillMaxWidth().padding(start = 8.dp, end = 8.dp, top = 12.dp, bottom = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Row(
+                Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                TileTitle(title, Modifier.weight(1f))
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    StatusDot(statusColor)
+                    Text(status, style = MiuixTheme.textStyles.footnote1, color = statusColor)
+                }
+            }
+            Text(
+                "${source?.name.orEmpty()} / ${device?.name.orEmpty()}",
+                style = MiuixTheme.textStyles.footnote1,
+                color = colors.onSurfaceVariantSummary,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        PointControls(
+            control = control,
+            point = point,
+            protocol = source?.protocol,
+            reading = reading,
+            hub = hub,
+            enabled = connected && point.writable && !unsafeRetain,
+            command = command,
+            continuous = continuous,
+            onContinuous = onContinuous,
+        )
+        val issue =
+            when {
+                unsafeRetain -> "请先关闭数据源的 Retain，避免保留运动指令。"
+                control.actuator && !point.writable -> "数据点只读"
+                else -> null
+            }
+        if (issue != null || command != null) {
+            val error = issue != null || command == Command.FAILED || command == Command.TIMEOUT
+            Text(
+                issue ?: commandLabel(command),
+                style = MiuixTheme.textStyles.subtitle,
+                color = if (error) colors.error else colors.primary,
+            )
+        }
         Text(
-            "$location · $status",
+            readingStatus(reading, point, now),
             style = MiuixTheme.textStyles.footnote1,
-            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+            color = colors.onSurfaceVariantSummary,
         )
     }
-    Text(
-        readingStatus(reading, point, now),
-        style = MiuixTheme.textStyles.footnote1,
-        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-    )
-    PointControls(
-        control = control,
-        point = point,
-        protocol = source?.protocol,
-        reading = reading,
-        hub = hub,
-        enabled = connected && point.writable && !unsafeRetain,
-        command = command,
-        continuous = continuous,
-        onContinuous = onContinuous,
-    )
-    if (unsafeRetain) {
-        Text("连续控制不能保留运动指令，请先关闭数据源的 Retain。", color = MiuixTheme.colorScheme.error)
-    } else if (control.actuator && !point.writable) {
-        Text("数据点只读", color = MiuixTheme.colorScheme.error)
-    } else if (command != null) {
-        Text(
-            commandLabel(command),
-            style = MiuixTheme.textStyles.subtitle,
-            color = if (command == Command.FAILED || command == Command.TIMEOUT) MiuixTheme.colorScheme.error else MiuixTheme.colorScheme.primary,
-        )
+    HorizontalDivider(Modifier.padding(horizontal = 8.dp))
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        TileAction("历史", Modifier.weight(1f)) { onHistory(point.id) }
+        TileAction("告警", Modifier.weight(1f)) { onAlerts(point.id) }
+        EditTileButton(title, onEdit)
     }
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        LinkButton(text = "历史", onClick = { onHistory(point.id) }, modifier = Modifier.weight(1f))
-        LinkButton(text = "告警", onClick = { onAlerts(point.id) }, modifier = Modifier.weight(1f))
-    }
+}
+
+@Composable
+private fun TileAction(
+    label: String,
+    modifier: Modifier,
+    onClick: () -> Unit,
+) {
+    AppTextButton(
+        text = label,
+        onClick = onClick,
+        modifier = modifier,
+        minHeight = 48.dp,
+        insideMargin = PaddingValues(0.dp),
+        textStyle = MiuixTheme.textStyles.body2,
+        colors = ButtonDefaults.textButtonColors(color = Color.Transparent, textColor = MiuixTheme.colorScheme.primary),
+    )
 }

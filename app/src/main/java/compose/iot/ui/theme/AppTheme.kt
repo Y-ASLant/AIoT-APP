@@ -4,223 +4,162 @@ package compose.iot.ui.theme
 import android.content.res.Configuration
 import android.os.Build
 import androidx.activity.compose.LocalActivity
-import androidx.compose.foundation.LocalIndication
-import androidx.compose.foundation.LocalOverscrollFactory
 import androidx.compose.foundation.isSystemInDarkTheme
-import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.*
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.sp
 import androidx.core.view.WindowCompat
 import compose.iot.AiotApp
 import top.yukonga.miuix.kmp.blur.isRuntimeShaderSupported
-import top.yukonga.miuix.kmp.theme.MiuixTheme
-import top.yukonga.miuix.kmp.theme.defaultTextStyles
-import top.yukonga.miuix.kmp.theme.LocalContentColor as MiContentColor
-import top.yukonga.miuix.kmp.theme.darkColorScheme as miDark
-import top.yukonga.miuix.kmp.theme.lightColorScheme as miLight
+import top.yukonga.miuix.kmp.theme.*
 
 @Composable
 internal fun AppTheme(content: @Composable () -> Unit) {
-    val store = (LocalContext.current.applicationContext as AiotApp).preferencesManager.appearance
-    val effects = Build.VERSION.SDK_INT >= 33 && LocalView.current.isHardwareAccelerated && isRuntimeShaderSupported()
-    val vm = remember(store.value, effects) { store.value.forDevice(Build.VERSION.SDK_INT >= 31, effects) }
+    val context = LocalContext.current
+    val store = (context.applicationContext as AiotApp).preferencesManager.appearance
+    val view = LocalView.current
+    val effects = Build.VERSION.SDK_INT >= 33 && view.isHardwareAccelerated && isRuntimeShaderSupported()
+    val appearance = remember(store.value, effects) { store.value.forDevice(Build.VERSION.SDK_INT >= 31, effects) }
     val update: (Appearance) -> Unit = remember(store, effects) { { store.change(it, effects) } }
-    val ctx = LocalContext.current
     val system = LocalConfiguration.current
     val dark =
-        when (vm.mode) {
+        when (appearance.mode) {
             ThemeMode.LIGHT -> false
             ThemeMode.DARK -> true
             ThemeMode.SYSTEM -> isSystemInDarkTheme()
         }
     val originalDensity = LocalDensity.current
-    val percent = vm.scale
-    val scaled =
-        remember(originalDensity, percent) {
-            Density(originalDensity.density * percent / 100f, originalDensity.fontScale)
-        }
+    val percent = appearance.scale
+    val scaled = remember(originalDensity, percent) { Density(originalDensity.density * percent / 100f, originalDensity.fontScale) }
     val localConfig =
         remember(system, dark, percent) {
             Configuration(system).apply {
                 screenWidthDp = system.screenWidthDp * 100 / percent
                 screenHeightDp = system.screenHeightDp * 100 / percent
                 smallestScreenWidthDp = system.smallestScreenWidthDp * 100 / percent
-
-                uiMode =
-                    (uiMode and Configuration.UI_MODE_NIGHT_MASK.inv()) or
-                    if (dark) {
-                        Configuration.UI_MODE_NIGHT_YES
-                    } else {
-                        Configuration.UI_MODE_NIGHT_NO
-                    }
+                val night = if (dark) Configuration.UI_MODE_NIGHT_YES else Configuration.UI_MODE_NIGHT_NO
+                uiMode = (uiMode and Configuration.UI_MODE_NIGHT_MASK.inv()) or night
             }
         }
     val window = LocalActivity.current?.window
-    val view = LocalView.current
-    DisposableEffect(window, view, dark) {
+    SideEffect {
         if (window != null) {
             WindowCompat.getInsetsController(window, view).apply {
                 isAppearanceLightStatusBars = !dark
                 isAppearanceLightNavigationBars = !dark
             }
         }
-        onDispose {}
     }
-    val mi = vm.miuix
-    val monet = vm.monet
-    val systemBase =
-        remember(ctx, dark, monet, system) {
-            when {
-                monet && Build.VERSION.SDK_INT >= 31 -> {
-                    if (dark) dynamicDarkColorScheme(ctx) else dynamicLightColorScheme(ctx)
-                }
-
-                dark -> {
-                    darkColorScheme(
-                        primary = Color(0xffC1C2FF),
-                        onPrimary = Color(0xff21275C),
-                        primaryContainer = Color(0xff383F76),
-                        onPrimaryContainer = Color(0xffE1E1FF),
-                        secondaryContainer = Color(0xff384056),
-                        onSecondaryContainer = Color(0xffDFE5FF),
-                    )
-                }
-
-                else -> {
-                    lightColorScheme(
-                        primary = Color(0xff4B55A5),
-                        onPrimary = Color.White,
-                        primaryContainer = Color(0xffDFE1FF),
-                        onPrimaryContainer = Color(0xff141C54),
-                        secondaryContainer = Color(0xffE0E6FA),
-                        onSecondaryContainer = Color(0xff26304C),
-                    )
-                }
-            }
-        }
-    val hue = if (monet) vm.hue else -1
-    val base = remember(systemBase, hue, dark) { systemBase.withAccent(hue, dark) }
-    val palette =
-        remember(base, mi, monet, dark) {
-            if (!mi) {
-                if (dark) base.copy(onSurface = Color.White, onBackground = Color.White) else base
+    val brand = if (dark) Color(0xFF69DFCF) else Color(0xFF00766F)
+    val systemAccent =
+        remember(context, system, dark, appearance.monet) {
+            if (appearance.monet && Build.VERSION.SDK_INT >= 31) {
+                Color(context.getColor(if (dark) android.R.color.system_accent1_200 else android.R.color.system_accent1_600))
             } else {
-                val accent =
-                    if (monet) {
-                        base.primary
-                    } else if (dark) {
-                        Color(0xFF72AAFF)
-                    } else {
-                        Color(0xFF3478F6)
-                    }
-                val bg = if (dark) Color(0xFF000000) else Color(0xFFF6F6F8)
-                val card = if (dark) Color(0xFF1C1C1E) else Color.White
-                val inset = if (dark) Color(0xFF303033) else Color(0xFFF1F2F4)
-                val ink = if (dark) Color.White else Color(0xFF171719)
-                val muted = if (dark) Color(0xFFC2C3CA) else Color(0xFF696B71)
-                val soft = lerp(card, accent, if (dark) .19f else .10f)
-                base.copy(
-                    primary = accent,
-                    onPrimary =
-                        if (monet) {
-                            base.onPrimary
-                        } else if (dark) {
-                            Color(0xFF071F40)
-                        } else {
-                            Color.White
-                        },
-                    primaryContainer = soft,
-                    onPrimaryContainer = accent,
-                    secondary = accent,
-                    secondaryContainer = soft,
-                    onSecondaryContainer = accent,
-                    tertiary = if (monet) base.tertiary else accent,
-                    tertiaryContainer = soft,
-                    onTertiaryContainer = accent,
-                    background = bg,
-                    onBackground = ink,
-                    surface = bg,
-                    onSurface = ink,
-                    onSurfaceVariant = muted,
-                    surfaceVariant = inset,
-                    surfaceContainer = card,
-                    surfaceContainerLow = card,
-                    surfaceContainerHigh = card,
-                    surfaceContainerHighest = inset,
-                    surfaceContainerLowest = card,
-                    outlineVariant = ink.copy(alpha = .12f),
-                    surfaceTint = Color.Transparent,
-                )
+                brand
             }
         }
-    val miColors =
-        remember(dark, palette) {
-            (if (dark) miDark() else miLight()).copy(
-                primary = palette.primary,
-                onPrimary = palette.onPrimary,
-                primaryVariant = palette.primary,
-                primaryContainer = palette.primary,
-                onPrimaryContainer = palette.onPrimary,
-                tertiaryContainer = palette.primaryContainer,
-                onTertiaryContainer = palette.primary,
-                surface = palette.surface,
-                onSurface = palette.onSurface,
-                surfaceContainer = palette.surfaceContainer,
-                onSurfaceContainer = palette.onSurface,
-                onSecondaryVariant = palette.onSurface,
-                secondaryVariant = palette.surfaceContainerHighest,
-                secondaryContainer = palette.surfaceContainerHighest,
-                onSecondaryContainer = palette.onSurfaceVariant,
-                secondaryContainerVariant = palette.surfaceContainerHighest,
-                onSecondaryContainerVariant = palette.onSurfaceVariant,
-                surfaceContainerHigh = palette.surfaceContainerHigh,
-                surfaceContainerHighest = palette.surfaceContainerHighest,
-                onSurfaceContainerHighest = palette.onSurface,
-                background = palette.surfaceContainer,
-                onBackground = palette.onSurface,
-                disabledPrimaryButton = lerp(palette.surfaceContainer, palette.primary, .28f),
-                disabledOnPrimaryButton = palette.onSurface.copy(alpha = .45f),
-                error = palette.error,
-                surfaceVariant = palette.surfaceContainer,
-                sliderBackground = palette.surfaceContainerHighest,
-                onBackgroundVariant = palette.onSurfaceVariant,
-                onSurfaceVariantSummary = palette.onSurfaceVariant,
-                onSurfaceVariantActions = palette.onSurfaceVariant,
-                dividerLine = palette.outlineVariant,
-            )
+    val colors =
+        remember(dark, systemAccent, appearance.hue, appearance.monet) {
+            val primary =
+                when {
+                    !appearance.monet -> brand
+                    appearance.hue < 0 -> systemAccent
+                    else -> accentColor(appearance.hue, dark)
+                }
+            panelColors(dark, primary)
         }
-    MaterialExpressiveTheme(
-        colorScheme = palette,
-        motionScheme = if (mi) MotionScheme.standard() else MotionScheme.expressive(),
+    CompositionLocalProvider(
+        LocalConfiguration provides localConfig,
+        LocalDensity provides scaled,
+        LocalAppearance provides appearance,
+        LocalAppearanceChange provides update,
+        LocalEffectsSupported provides effects,
+        LocalSystemAccent provides systemAccent,
+        LocalContentColor provides colors.onSurface,
     ) {
-        CompositionLocalProvider(
-            LocalConfiguration provides localConfig,
-            LocalDensity provides scaled,
-            LocalAppearance provides vm,
-            LocalAppearanceChange provides update,
-            LocalEffectsSupported provides effects,
-            LocalSystemAccent provides systemBase.primary,
-        ) {
-            val indication = LocalIndication.current
-            val overscroll = LocalOverscrollFactory.current
-            val type = MaterialTheme.typography
-            val styles = remember(type, mi) { if (mi) defaultTextStyles() else type.appTextStyles() }
-            MiuixTheme(colors = miColors, textStyles = styles) {
-                CompositionLocalProvider(
-                    LocalContentColor provides palette.onSurface,
-                    MiContentColor provides palette.onSurface,
-                    LocalIndication provides if (mi) LocalIndication.current else indication,
-                    LocalOverscrollFactory provides
-                        if (mi) LocalOverscrollFactory.current else overscroll,
-                    content = content,
-                )
-            }
-        }
+        MiuixTheme(colors = colors, textStyles = remember { panelTypography() }, content = content)
     }
+}
+
+private fun panelTypography() =
+    defaultTextStyles(
+        main = TextStyle(fontSize = 16.sp, lineHeight = 23.sp),
+        title1 = TextStyle(fontSize = 28.sp, lineHeight = 36.sp, fontWeight = FontWeight.Bold),
+        title2 = TextStyle(fontSize = 23.sp, lineHeight = 31.sp, fontWeight = FontWeight.SemiBold),
+        title3 = TextStyle(fontSize = 20.sp, lineHeight = 28.sp, fontWeight = FontWeight.SemiBold),
+        headline1 = TextStyle(fontSize = 17.sp, lineHeight = 24.sp, fontWeight = FontWeight.SemiBold),
+        headline2 = TextStyle(fontSize = 16.sp, lineHeight = 23.sp, fontWeight = FontWeight.SemiBold),
+        button = TextStyle(fontSize = 16.sp, lineHeight = 22.sp, fontWeight = FontWeight.Medium),
+        body2 = TextStyle(fontSize = 14.sp, lineHeight = 20.sp),
+        footnote1 = TextStyle(fontSize = 13.sp, lineHeight = 18.sp),
+    )
+
+private fun panelColors(
+    dark: Boolean,
+    primary: Color,
+): Colors {
+    val base = if (dark) darkColorScheme() else lightColorScheme()
+    val surface = if (dark) Color(0xFF0C1317) else Color(0xFFF2F5F6)
+    val card = if (dark) Color(0xFF162126) else Color.White
+    val inset = if (dark) Color(0xFF233238) else Color(0xFFEDF2F3)
+    val ink = if (dark) Color(0xFFEAF2F4) else Color(0xFF122A32)
+    val muted = if (dark) Color(0xFFADBDC3) else Color(0xFF536870)
+    val subtle = if (dark) Color(0xFF8CA3AA) else Color(0xFF647C84)
+    val line = if (dark) Color(0xFF314047) else Color(0xFFDFE7E9)
+    val onPrimary = if (primary.luminance() > .18f) Color(0xFF071F23) else Color.White
+    val soft = lerp(card, primary, if (dark) .16f else .095f)
+    val disabled = lerp(inset, primary, .22f)
+    return base.copy(
+        primary = primary,
+        onPrimary = onPrimary,
+        primaryVariant = primary,
+        onPrimaryVariant = soft,
+        primaryContainer = primary,
+        onPrimaryContainer = onPrimary,
+        disabledPrimary = disabled,
+        disabledPrimaryButton = disabled,
+        disabledPrimarySlider = disabled,
+        disabledOnPrimaryButton = muted,
+        disabledOnPrimary = muted,
+        secondary = line,
+        secondaryVariant = inset,
+        onSecondaryVariant = ink,
+        secondaryContainer = inset,
+        onSecondaryContainer = muted,
+        secondaryContainerVariant = inset,
+        onSecondaryContainerVariant = subtle,
+        tertiaryContainer = soft,
+        onTertiaryContainer = primary,
+        tertiaryContainerVariant = soft,
+        background = card,
+        onBackground = ink,
+        onBackgroundVariant = muted,
+        surface = surface,
+        onSurface = ink,
+        surfaceVariant = card,
+        onSurfaceSecondary = muted,
+        onSurfaceVariantSummary = muted,
+        onSurfaceVariantActions = subtle,
+        surfaceContainer = card,
+        onSurfaceContainer = ink,
+        onSurfaceContainerVariant = muted,
+        surfaceContainerHigh = inset,
+        onSurfaceContainerHigh = muted,
+        surfaceContainerHighest = inset,
+        onSurfaceContainerHighest = ink,
+        outline = line,
+        dividerLine = line,
+        sliderBackground = line,
+        sliderKeyPoint = subtle,
+        sliderKeyPointForeground = onPrimary,
+    )
 }
 
 internal fun accentColor(
@@ -237,51 +176,3 @@ internal fun accentColor(
     }
     return Color.hsl(h, .72f, low)
 }
-
-private fun ColorScheme.withAccent(
-    hue: Int,
-    dark: Boolean,
-): ColorScheme {
-    if (hue !in 0..359) return this
-
-    fun tone(
-        offset: Int,
-        sat: Float,
-        l: Float,
-        d: Float,
-    ) = Color.hsl(((hue + offset) % 360).toFloat(), sat, if (dark) d else l)
-    return copy(
-        primary = accentColor(hue, dark),
-        onPrimary = if (dark) tone(0, .74f, 1f, .16f) else Color.White,
-        primaryContainer = tone(0, .80f, .91f, .25f),
-        onPrimaryContainer = tone(0, .74f, .16f, .92f),
-        secondary = tone(0, .29f, .34f, .78f),
-        onSecondary = tone(0, .26f, 1f, .16f),
-        secondaryContainer = tone(0, .38f, .91f, .24f),
-        onSecondaryContainer = tone(0, .35f, .16f, .93f),
-        tertiary = accentColor((hue + 48) % 360, dark),
-        onTertiary = tone(48, .62f, 1f, .14f),
-        tertiaryContainer = tone(48, .6f, .91f, .23f),
-        onTertiaryContainer = tone(48, .55f, .15f, .92f),
-        surfaceTint = accentColor(hue, dark),
-        inversePrimary = accentColor(hue, !dark),
-    )
-}
-
-private fun Typography.appTextStyles() =
-    defaultTextStyles(
-        main = bodyLarge,
-        paragraph = bodyLarge,
-        body1 = bodyLarge,
-        body2 = bodyMedium,
-        button = labelLarge,
-        footnote1 = bodySmall,
-        footnote2 = labelSmall,
-        headline1 = titleMedium,
-        headline2 = titleMedium,
-        subtitle = titleSmall,
-        title1 = headlineLarge,
-        title2 = headlineMedium,
-        title3 = titleLarge,
-        title4 = titleMedium,
-    )

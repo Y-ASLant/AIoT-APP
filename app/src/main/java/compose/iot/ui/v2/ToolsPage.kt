@@ -4,19 +4,18 @@ import android.net.Uri
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.error
-import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import compose.iot.R
 import compose.iot.core.Hub
 import compose.iot.core.Link
 import compose.iot.core.LogEntry
@@ -24,13 +23,17 @@ import compose.iot.core.Protocol
 import compose.iot.core.Source
 import compose.iot.core.validFilter
 import compose.iot.ui.components.*
-import compose.iot.ui.design.AppButton
+import compose.iot.ui.design.AppArrowPreference
 import compose.iot.ui.design.AppCard
 import compose.iot.ui.design.AppEntry
 import compose.iot.ui.design.AppTabs
 import compose.iot.ui.design.AppTextField
-import compose.iot.ui.theme.page.SettingsHeading
+import compose.iot.ui.design.EntryIcon
+import compose.iot.ui.design.SectionHeading
+import compose.iot.ui.design.StatusDot
 import top.yukonga.miuix.kmp.basic.*
+import top.yukonga.miuix.kmp.icon.MiuixIcons
+import top.yukonga.miuix.kmp.icon.extended.*
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import java.time.Instant
 import java.time.ZoneId
@@ -39,10 +42,10 @@ import java.time.format.DateTimeFormatter
 private enum class Tool(
     val title: String,
 ) {
-    MONITOR("消息监视"),
+    MONITOR("消息"),
     TOPICS("Topic 树"),
-    SEND("发消息"),
-    DIAGNOSTICS("连接诊断"),
+    SEND("发布"),
+    DIAGNOSTICS("诊断"),
 }
 
 private val toolTitles = Tool.entries.map { it.title }
@@ -56,29 +59,57 @@ fun ToolsPage(
     onVideo: () -> Unit,
 ) {
     val config by hub.config.collectAsStateWithLifecycle()
-    val links by hub.links.collectAsStateWithLifecycle()
     val sources = config.sources
+    val padding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = bottomSpace + 16.dp)
+    if (sources.isEmpty()) {
+        LazyColumn(Modifier.fillMaxSize(), contentPadding = padding, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            item(key = "video") { VideoEntry(onVideo) }
+            item(key = "connection-tools") { SectionHeading("通信调试") }
+            item(key = "connect") {
+                AppCard(Modifier.fillMaxWidth()) {
+                    AppEntry("接入数据源", "连接后可监视消息、排查故障", MiuixIcons.Link, onDevices)
+                }
+            }
+        }
+        return
+    }
+
+    val links by hub.links.collectAsStateWithLifecycle()
+    // Pick once. A reconnect must not change the target of a draft or a subscription.
     var sourceId by rememberSaveable { mutableStateOf<String?>(null) }
-    val source = sources.firstOrNull { it.id == sourceId } ?: sources.firstOrNull { it.protocol == Protocol.MQTT } ?: sources.firstOrNull()
-    key(source?.id, source?.protocol) {
-        val mqtt = source?.protocol == Protocol.MQTT
-        val link = source?.let { links[it.id] } ?: Link.DISABLED
-        val publishDraft = remember { source?.let(::PublishDraft) }
-        var tool by rememberSaveable { mutableStateOf(if (mqtt) Tool.MONITOR else Tool.DIAGNOSTICS) }
-        var subscribed by rememberSaveable { mutableStateOf<String?>(null) }
-        var draft by rememberSaveable { mutableStateOf("") }
-        var topic by rememberSaveable { mutableStateOf("") }
-        var parent by rememberSaveable { mutableStateOf<String?>(null) }
+    val source =
+        remember(sources, sourceId) {
+            sources.firstOrNull { it.id == sourceId }
+                ?: sources.firstOrNull { it.protocol == Protocol.MQTT && links[it.id] == Link.CONNECTED }
+                ?: sources.firstOrNull { links[it.id] == Link.CONNECTED }
+                ?: sources.firstOrNull { it.enabled && it.protocol == Protocol.MQTT }
+                ?: sources.firstOrNull { it.enabled }
+                ?: sources.first()
+        }
+    LaunchedEffect(source.id) { sourceId = source.id }
+    key(source.id, source.protocol, source.url) {
+        val mqtt = source.protocol == Protocol.MQTT
+        val link = links[source.id] ?: Link.DISABLED
+        var tool by rememberSaveable {
+            mutableStateOf(if (mqtt && source.enabled && link != Link.RETRYING) Tool.MONITOR else Tool.DIAGNOSTICS)
+        }
+        val publishDraft = remember { if (mqtt) PublishDraft(source) else null }
+        var subscribed by remember(source.enabled) { mutableStateOf<String?>(null) }
+        var editingSubscription by remember(source.enabled) { mutableStateOf(false) }
+        var draft by remember { mutableStateOf("") }
+        var topic by remember { mutableStateOf("") }
+        var parent by remember { mutableStateOf<String?>(null) }
         var kind by rememberSaveable { mutableStateOf("") }
+        var filtersOpen by rememberSaveable { mutableStateOf(false) }
         var search by remember { mutableStateOf("") }
         var diagnosticSearch by remember { mutableStateOf("") }
         var paused by remember { mutableStateOf<List<LogEntry>?>(null) }
         var selected by remember { mutableStateOf<LogEntry?>(null) }
+        val listState = rememberLazyListState()
         val formatter = remember { DateTimeFormatter.ofPattern("MM-dd HH:mm:ss.SSS").withZone(ZoneId.systemDefault()) }
 
-        // Only the extra subscription belongs to this page. Pausing and switching tools are
-        // local display operations; neither should disturb the connection or history collection.
-        if (source != null && mqtt && source.enabled && subscribed != null) {
+        // This page owns only the extra subscription; pausing freezes the display, not collection.
+        if (mqtt && source.enabled && subscribed != null) {
             DisposableEffect(hub, source.id) {
                 onDispose { hub.monitor(source.id, null) }
             }
@@ -87,7 +118,7 @@ fun ToolsPage(
         val monitoring = tool == Tool.MONITOR || tool == Tool.TOPICS
         val entries =
             when {
-                source == null || tool == Tool.SEND -> {
+                tool == Tool.SEND -> {
                     emptyList()
                 }
 
@@ -103,18 +134,14 @@ fun ToolsPage(
         val topicValid = remember(topic) { topic.isEmpty() || validFilter(topic) }
         val visible =
             remember(entries, tool, topic, kind, search, diagnosticSearch) {
-                when (tool) {
-                    Tool.DIAGNOSTICS -> {
+                when {
+                    tool == Tool.DIAGNOSTICS -> {
                         entries.filter { it.kind == "诊断" && it.containsText(diagnosticSearch) }
                     }
 
-                    Tool.MONITOR -> {
-                        if (topicValid) {
-                            entries.filter {
-                                it.kind != "诊断" && (kind.isEmpty() || kind == it.kind) && matchesTopic(topic, it.topic) && it.containsText(search)
-                            }
-                        } else {
-                            emptyList()
+                    tool == Tool.MONITOR && topicValid -> {
+                        entries.filter {
+                            it.kind != "诊断" && (kind.isEmpty() || kind == it.kind) && matchesTopic(topic, it.topic) && it.containsText(search)
                         }
                     }
 
@@ -124,160 +151,154 @@ fun ToolsPage(
                 }
             }
         val branches = remember(tool, entries, parent) { if (tool == Tool.TOPICS) receivedTopics(entries, parent) else emptyList() }
+        val filtered = topic.isNotEmpty() || kind.isNotEmpty()
         LazyColumn(
             modifier = Modifier.fillMaxSize().imePadding(),
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = bottomSpace + 16.dp),
+            state = listState,
+            contentPadding = padding,
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            item(key = "video") {
-                AppCard(Modifier.fillMaxWidth()) {
-                    AppEntry("视频流", "配置与查看 WebSocket 实时画面", R.drawable.videocam, onVideo)
-                }
-            }
-            item(key = "connection-tools") { SettingsHeading("通信调试") }
-            if (source == null) {
-                item(key = "diagnostics") {
-                    AppCard(Modifier.fillMaxWidth()) {
-                        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                            Text("消息监视与连接诊断", style = MiuixTheme.textStyles.headline1)
-                            DeviceHint("连接 MQTT 后可查看主题树、监视和发送消息。接入 Home Assistant 后可查看连接记录。")
-                            AppButton(onClick = onDevices, modifier = Modifier.fillMaxWidth(), colors = ButtonDefaults.buttonColorsPrimary()) {
-                                Text("接入设备")
-                            }
-                        }
-                    }
-                }
-                return@LazyColumn
-            }
-            item(key = "source") { SourcePicker(sources, source, link) { sourceId = it } }
+            item(key = "video") { VideoEntry(onVideo) }
+            item(key = "connection-tools") { SectionHeading(if (mqtt) "通信调试" else "连接诊断") }
+            item(key = "source") { SourcePicker(sources, source, link, onDevices) { sourceId = it } }
             if (mqtt) {
                 item(key = "tools") {
-                    val scale = LocalDensity.current.fontScale.coerceAtLeast(1f)
                     AppTabs(
                         tabs = toolTitles,
                         selectedTabIndex = tool.ordinal,
                         onTabSelected = { tool = Tool.entries[it] },
-                        minWidth = 72.dp * scale,
-                        height = 22.dp + 24.dp * scale,
+                        minWidth = 72.dp * LocalDensity.current.fontScale.coerceAtLeast(1f),
                     )
                 }
             }
             if (monitoring) {
-                item(key = "pause") {
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                        itemVerticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        AppButton(onClick = { paused = if (paused == null) entries else null }) {
-                            Text(if (paused == null) "暂停监视" else "恢复实时")
+                item(key = "monitor-controls") {
+                    AppCard(Modifier.fillMaxWidth()) {
+                        Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            FlowRow(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                itemVerticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                LinkButton(if (paused == null) "暂停显示" else "恢复实时", onClick = { paused = if (paused == null) entries else null })
+                                if (tool == Tool.MONITOR) {
+                                    LinkButton(
+                                        if (subscribed == null) "额外订阅" else "管理订阅",
+                                        onClick = { editingSubscription = true },
+                                        enabled = source.enabled,
+                                    )
+                                    LinkButton(
+                                        when {
+                                            filtersOpen -> "收起筛选"
+                                            filtered -> "已筛选"
+                                            else -> "筛选"
+                                        },
+                                        onClick = { filtersOpen = !filtersOpen },
+                                    )
+                                } else {
+                                    DeviceHint("仅统计收到的消息")
+                                }
+                            }
+                            if (paused != null) DeviceHint("已暂停显示，仍在采集")
+                            if (tool == Tool.MONITOR) {
+                                subscribed?.let { DeviceHint("额外订阅请求：$it") }
+                                SearchField("搜索 Topic 或内容", search) { search = it }
+                                if (filtersOpen) {
+                                    TopicFilter("本地 Topic（支持 +、#）", topic, { topic = it }, topicValid)
+                                    FlowRow(
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                                        itemVerticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        messageKinds.forEach { choice ->
+                                            ChoicePill(label = choice.ifEmpty { "全部" }, selected = kind == choice, onClick = { kind = choice })
+                                        }
+                                        LinkButton("重置", onClick = {
+                                            topic = ""
+                                            search = ""
+                                            kind = ""
+                                        })
+                                    }
+                                } else if (filtered) {
+                                    val filter =
+                                        when {
+                                            topic.isEmpty() -> kind
+                                            kind.isEmpty() -> topic
+                                            else -> "$kind · $topic"
+                                        }
+                                    DeviceHint(filter, error = !topicValid)
+                                }
+                            }
                         }
-                        DeviceHint(if (paused == null) "显示最近的消息" else "已暂停显示，采集不受影响")
                     }
                 }
             }
             when (tool) {
                 Tool.SEND -> {
-                    item(key = "publish") { PublishEditor(hub, source, link == Link.CONNECTED, requireNotNull(publishDraft)) }
+                    item(key = "publish") {
+                        PublishEditor(hub, source, source.enabled && link == Link.CONNECTED, requireNotNull(publishDraft))
+                    }
                 }
 
                 Tool.DIAGNOSTICS -> {
                     item(key = "diagnostics") {
-                        AppCard(Modifier.fillMaxWidth()) {
-                            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                                Text("连接诊断", Modifier.semantics { heading() }, style = MiuixTheme.textStyles.headline1)
-                                AppTextField(
-                                    value = diagnosticSearch,
-                                    onValueChange = { diagnosticSearch = it },
-                                    label = "搜索诊断记录",
-                                    modifier = Modifier.fillMaxWidth(),
-                                    singleLine = true,
-                                )
-                            }
-                        }
-                    }
-                }
-
-                Tool.MONITOR -> {
-                    item(key = "subscription") {
-                        MonitorSubscription(source.enabled, subscribed, draft, { draft = it }) { subscribed = it }
-                    }
-                    item(key = "filters") {
-                        AppCard(Modifier.fillMaxWidth()) {
-                            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                                TopicFilter("本地 Topic 筛选（支持 +、#）", topic, { topic = it }, topicValid)
-                                AppTextField(
-                                    value = search,
-                                    onValueChange = { search = it },
-                                    label = "搜索 Topic 或消息内容",
-                                    modifier = Modifier.fillMaxWidth(),
-                                    singleLine = true,
-                                )
-                                FlowRow(
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                                    itemVerticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    messageKinds.forEach { choice ->
-                                        ChoicePill(label = choice.ifEmpty { "全部" }, selected = kind == choice, onClick = { kind = choice })
-                                    }
-                                    LinkButton("重置筛选", onClick = {
-                                        topic = ""
-                                        search = ""
-                                        kind = ""
-                                    })
-                                }
-                            }
-                        }
+                        SearchField("搜索诊断记录", diagnosticSearch) { diagnosticSearch = it }
                     }
                 }
 
                 Tool.TOPICS -> {
-                    item(key = "path") {
-                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            DeviceHint("按当前缓冲区收到的消息分层统计，不含仅发送的主题。")
-                            val path = parent
-                            if (path != null) {
-                                Text("当前路径：$path/", style = MiuixTheme.textStyles.headline2)
-                                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    LinkButton("上一级", onClick = { parent = if ('/' in path) path.substringBeforeLast('/') else null })
-                                    LinkButton("根目录", onClick = { parent = null })
-                                }
+                    val path = parent
+                    if (path != null) {
+                        item(key = "path") {
+                            Text("$path/", style = MiuixTheme.textStyles.headline2)
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                LinkButton("上一级", onClick = { parent = if ('/' in path) path.substringBeforeLast('/') else null })
+                                LinkButton("根目录", onClick = { parent = null })
                             }
-                            if (branches.isEmpty()) DeviceHint("本层暂无收到的消息")
                         }
                     }
+                    if (branches.isEmpty()) item(key = "empty-topics") { DeviceHint("本层暂无收到的消息") }
                     items(branches, key = { "topic:${it.path}" }, contentType = { "topic" }) { branch ->
-                        TopicRow(branch, { parent = branch.path }) {
+                        TopicRow(branch, {
+                            parent = branch.path
+                            listState.requestScrollToItem(0)
+                        }) {
                             topic = branch.path
                             search = ""
                             kind = "收到"
+                            filtersOpen = true
                             tool = Tool.MONITOR
+                            listState.requestScrollToItem(0)
                         }
                     }
                 }
+
+                Tool.MONITOR -> {}
             }
             if (tool == Tool.MONITOR || tool == Tool.DIAGNOSTICS) {
                 item(key = "count") {
-                    SmallTitle(
-                        text = if (visible.isEmpty()) "暂无匹配的记录" else "${visible.size} 条记录 · 点击查看和复制",
-                        modifier = Modifier.semantics { heading() },
-                        insideMargin = PaddingValues(horizontal = 4.dp),
-                    )
+                    val label =
+                        when {
+                            visible.isNotEmpty() -> "${visible.size} 条${if (tool == Tool.MONITOR) "消息" else "诊断记录"}"
+                            tool == Tool.DIAGNOSTICS -> if (diagnosticSearch.isEmpty()) "暂无诊断记录" else "没有匹配的诊断记录"
+                            !topicValid -> "请检查 Topic 筛选条件"
+                            filtered || search.isNotEmpty() -> "没有匹配的消息"
+                            else -> "暂无消息"
+                        }
+                    SectionHeading(label)
                 }
-                // The buffer may contain identical messages in the same millisecond.
+                // The buffer can contain identical messages in the same millisecond.
                 items(visible, contentType = { "log" }) { entry ->
-                    AppCard(
-                        modifier = Modifier.fillMaxWidth(),
-                        showIndication = true,
-                        onClick = { selected = entry },
-                    ) {
+                    AppCard(modifier = Modifier.fillMaxWidth(), onClick = { selected = entry }) {
                         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Text(
-                                "${entry.kind} · ${formatter.format(Instant.ofEpochMilli(entry.time))}",
-                                color = MiuixTheme.colorScheme.primary,
-                                style = MiuixTheme.textStyles.footnote1,
-                            )
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                Text(entry.kind, color = MiuixTheme.colorScheme.primary, style = MiuixTheme.textStyles.footnote1)
+                                Text(
+                                    remember(entry.time, formatter) { formatter.format(Instant.ofEpochMilli(entry.time)) },
+                                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                                    style = MiuixTheme.textStyles.footnote1,
+                                )
+                            }
                             if (entry.topic.isNotEmpty()) {
                                 Text(entry.topic, style = MiuixTheme.textStyles.subtitle, maxLines = 2, overflow = TextOverflow.Ellipsis)
                             }
@@ -287,7 +308,20 @@ fun ToolsPage(
                 }
             }
         }
+        if (editingSubscription) {
+            MonitorSubscription(source.enabled, subscribed, draft, { draft = it }, { editingSubscription = false }) {
+                subscribed = it
+                editingSubscription = false
+            }
+        }
         selected?.let { MessageDialog(hub, it) { selected = null } }
+    }
+}
+
+@Composable
+private fun VideoEntry(onVideo: () -> Unit) {
+    AppCard(Modifier.fillMaxWidth()) {
+        AppEntry("视频流", "通过 WebSocket 独立连接", MiuixIcons.ScreenMirroring, onVideo)
     }
 }
 
@@ -298,46 +332,91 @@ private fun SourcePicker(
     sources: List<Source>,
     selected: Source,
     link: Link,
+    onDevices: () -> Unit,
     choose: (String) -> Unit,
 ) {
-    val choices =
-        remember(sources) {
-            sources.map { source ->
-                val address =
-                    Uri
-                        .parse(source.url)
-                        .authority
-                        .orEmpty()
-                        .substringAfterLast('@')
-                "${source.name} · ${source.protocol}\n$address"
-            }
-        }
+    var choosing by rememberSaveable { mutableStateOf(false) }
+    val colors = MiuixTheme.colorScheme
     val state =
         when (link) {
-            Link.CONNECTED -> "服务已连接"
-            Link.CONNECTING -> "正在连接服务"
+            Link.CONNECTED -> "已连接"
+            Link.CONNECTING -> "连接中"
             Link.RETRYING -> "连接失败，正在重试"
-            Link.DISABLED -> if (selected.enabled) "服务未连接" else "已停用，请在设备页启用"
+            Link.DISABLED -> if (selected.enabled) "未连接" else "已停用"
         }
+    val tint =
+        when (link) {
+            Link.CONNECTED -> colors.primary
+            Link.RETRYING -> colors.error
+            else -> colors.onSurfaceVariantSummary
+        }
+    val endpoint = remember(selected.url) { selected.monitorAddress() }
+    val summary = "${selected.protocolLabel()} · $state · $endpoint"
+    val start: @Composable () -> Unit = { StatusDot(tint, Modifier.padding(end = 4.dp)) }
     AppCard(Modifier.fillMaxWidth()) {
-        OptionPicker(
-            label = "数据源",
-            value = choices[sources.indexOf(selected)],
-            choices = choices,
-            framed = false,
-        ) { choose(sources[it].id) }
-        Text(
-            state,
-            modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 12.dp),
-            style = MiuixTheme.textStyles.footnote1,
-            color =
-                when (link) {
-                    Link.CONNECTED -> MiuixTheme.colorScheme.primary
-                    Link.RETRYING -> MiuixTheme.colorScheme.error
-                    else -> MiuixTheme.colorScheme.onSurfaceVariantSummary
-                },
+        if (sources.size > 1) {
+            AppArrowPreference(title = selected.name, summary = summary, startAction = start, onClick = { choosing = true })
+        } else {
+            BasicComponent(
+                title = selected.name,
+                summary = summary,
+                startAction = start,
+                endActions = { LinkButton("管理", onClick = onDevices) },
+                insideMargin = PaddingValues(start = 16.dp, end = 4.dp, top = 12.dp, bottom = 12.dp),
+            )
+        }
+    }
+    if (choosing) {
+        ChoiceSheet(
+            title = "选择数据源",
+            choices = remember(sources) { sources.map { it.name } },
+            selectedIndex = sources.indexOf(selected),
+            onDismiss = { choosing = false },
+            onSelect = {
+                choosing = false
+                choose(sources[it].id)
+            },
+            summary = { index ->
+                val source = sources[index]
+                "${source.protocolLabel()} · ${source.monitorAddress()}"
+            },
+            footer = {
+                LinkButton("管理数据源", onClick = {
+                    choosing = false
+                    onDevices()
+                })
+            },
         )
     }
+}
+
+private fun Source.protocolLabel() = if (protocol == Protocol.MQTT) "MQTT" else "Home Assistant"
+
+private fun Source.monitorAddress() =
+    Uri
+        .parse(url)
+        .authority
+        .orEmpty()
+        .substringAfterLast('@')
+
+@Composable
+private fun SearchField(
+    label: String,
+    value: String,
+    change: (String) -> Unit,
+) {
+    val clear: @Composable () -> Unit = {
+        IconButton(onClick = { change("") }, modifier = Modifier.size(48.dp)) { Icon(MiuixIcons.Close, "清空搜索") }
+    }
+    AppTextField(
+        value = value,
+        onValueChange = change,
+        label = label,
+        modifier = Modifier.fillMaxWidth(),
+        singleLine = true,
+        leadingIcon = { Icon(MiuixIcons.Search, null, Modifier.padding(start = 12.dp).size(20.dp)) },
+        trailingIcon = if (value.isEmpty()) null else clear,
+    )
 }
 
 @Composable
@@ -355,7 +434,7 @@ private fun TopicFilter(
         modifier = Modifier.fillMaxWidth().semantics { if (invalid) error("Topic 筛选格式无效") },
         singleLine = true,
     )
-    if (invalid) DeviceHint("Topic 格式无效。+ 和 # 必须独占一层，# 只能用于最后一层。", error = true)
+    if (invalid) DeviceHint("+ 和 # 必须独占一层，# 只能用于最后一层。", error = true)
 }
 
 @Composable
@@ -364,27 +443,23 @@ private fun MonitorSubscription(
     active: String?,
     draft: String,
     change: (String) -> Unit,
+    close: () -> Unit,
     subscribe: (String?) -> Unit,
 ) {
     val valid = remember(draft) { validFilter(draft) }
-    AppCard(Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            TopicFilter("额外订阅", draft, change, valid)
-            DeviceHint(
-                if (active == null) {
-                    "默认监视已有订阅。额外订阅（如 room/+/state）仅在工具页有效。"
-                } else {
-                    "额外订阅请求：$active · 离开工具页自动取消"
-                },
-            )
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), itemVerticalAlignment = Alignment.CenterVertically) {
-                AppButton(
-                    onClick = { subscribe(draft) },
-                    enabled = enabled && valid && active != draft,
-                    colors = ButtonDefaults.buttonColorsPrimary(),
-                ) { Text(if (active == null) "订阅" else "替换订阅") }
-                if (active != null) LinkButton("取消额外订阅", onClick = { subscribe(null) })
-            }
+    ActionDialog(
+        title = "额外订阅",
+        onDismiss = close,
+        confirmText = if (active == null) "订阅" else "替换订阅",
+        confirmEnabled = enabled && valid && active != draft,
+        cancelText = "返回",
+        onConfirm = { subscribe(draft) },
+    ) {
+        DeviceHint("仅在工具页有效，不影响原有订阅。")
+        TopicFilter("Topic（支持 +、#）", draft, change, valid)
+        if (active != null) {
+            DeviceHint("当前请求：$active")
+            LinkButton("取消额外订阅", onClick = { subscribe(null) })
         }
     }
 }
@@ -395,16 +470,14 @@ private fun TopicRow(
     enter: () -> Unit,
     inspect: () -> Unit,
 ) {
+    val hasChildren = branch.received > branch.exact
     AppCard(Modifier.fillMaxWidth()) {
-        BasicComponent(
+        AppArrowPreference(
             title = branch.path.substringAfterLast('/').ifEmpty { "（空层级）" },
-            summary = "含子层 ${branch.received} 条 · 本层 ${branch.exact} 条",
-            bottomAction = {
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (branch.exact > 0) LinkButton("查看消息", onClick = inspect)
-                    if (branch.received > branch.exact) LinkButton("展开子层", onClick = enter)
-                }
-            },
+            summary = if (hasChildren) "含子层 ${branch.received} 条 · 本层 ${branch.exact} 条" else "查看 ${branch.exact} 条消息",
+            startAction = { EntryIcon(if (hasChildren) MiuixIcons.Folder else MiuixIcons.Messages) },
+            onClick = if (hasChildren) enter else inspect,
         )
+        if (hasChildren && branch.exact > 0) LinkButton("查看本层消息", onClick = inspect, modifier = Modifier.padding(start = 8.dp))
     }
 }
