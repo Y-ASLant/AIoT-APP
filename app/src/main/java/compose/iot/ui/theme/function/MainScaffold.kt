@@ -26,6 +26,7 @@ import androidx.compose.ui.unit.dp
 import androidx.navigation.NavController
 import compose.iot.core.Hub
 import compose.iot.ui.design.PageHeader
+import compose.iot.ui.design.clipRowFeedback
 import compose.iot.ui.theme.LocalAppearance
 import compose.iot.ui.theme.page.SettingsPage
 import compose.iot.ui.v2.BoardsPage
@@ -33,6 +34,7 @@ import compose.iot.ui.v2.DeviceEditor
 import compose.iot.ui.v2.DevicesPage
 import compose.iot.ui.v2.TileRoute
 import compose.iot.ui.v2.ToolsPage
+import compose.iot.ui.v2.TransferRoute
 import top.yukonga.miuix.kmp.basic.*
 import top.yukonga.miuix.kmp.blur.layerBackdrop
 import top.yukonga.miuix.kmp.blur.rememberLayerBackdrop
@@ -129,7 +131,9 @@ private fun SideNavigation(
         }
     }
     NavigationRail(modifier = Modifier.navigationBarsPadding(), defaultWindowInsetsPadding = false) {
-        Tab.entries.forEach { tab -> NavigationRailItem(selected == tab, { select(tab) }, tab.icon, tab.label) }
+        Tab.entries.forEach { tab ->
+            NavigationRailItem(selected == tab, { select(tab) }, tab.icon, tab.label, modifier = Modifier.clipRowFeedback())
+        }
     }
 }
 
@@ -141,7 +145,7 @@ private fun MainPage(
     hub: Hub,
     openDevices: () -> Unit,
 ) {
-    val openTransfer = { navController.navigate("transfer") }
+    val openTransfer = { navController.navigate(TransferRoute(importing = true)) }
     val openVideo = { navController.navigate("video_stream") }
     if (tab == Tab.BOARDS) {
         BoardsPage(

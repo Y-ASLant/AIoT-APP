@@ -49,6 +49,7 @@ import compose.iot.ui.v2.RuleRoute
 import compose.iot.ui.v2.TileEditor
 import compose.iot.ui.v2.TileRoute
 import compose.iot.ui.v2.TransferPage
+import compose.iot.ui.v2.TransferRoute
 import top.yukonga.miuix.kmp.basic.*
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
@@ -129,7 +130,12 @@ private fun AppContent(hub: AppHub) {
             composable("about") { Detail("关于", back) { AboutPage(nav) } }
             composable("changelog") { ChangelogPage(onBack = back) }
             composable("video_stream") { VideoStreamPage(nav) }
-            composable("transfer") { Detail("备份与分享", back) { TransferPage(hub) } }
+            composable<TransferRoute> { entry ->
+                TransferPage(hub, entry.toRoute<TransferRoute>().importing, onBack = back) {
+                    tab = Tab.BOARDS
+                    back()
+                }
+            }
             composable("alerts") { Detail("告警规则", back) { AlertsPage(hub, null) { nav.navigate(it) } } }
             composable("alerts/{id}") { entry ->
                 Detail("数据点告警", back) { AlertsPage(hub, entry.arguments?.getString("id")) { nav.navigate(it) } }
@@ -139,7 +145,12 @@ private fun AppContent(hub: AppHub) {
             }
         }
         // NavHost owns gesture progress and cancellation. Only intercept completed backs when preview is off.
-        BackHandler(enabled = !LocalAppearance.current.predictiveBack && nav.previousBackStackEntry != null, onBack = back)
+        BackHandler(
+            enabled =
+                !LocalAppearance.current.predictiveBack && nav.previousBackStackEntry != null &&
+                    destination?.destination?.hasRoute<TransferRoute>() != true,
+            onBack = back,
+        )
         if (destination?.destination?.route != "index") {
             SnackbarHost(snackbar, modifier = Modifier.align(Alignment.BottomCenter).safeDrawingPadding())
         }

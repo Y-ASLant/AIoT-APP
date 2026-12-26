@@ -255,6 +255,63 @@ class TransferTest {
     }
 
     @Test
+    fun templateRequiresValidAddressOrMatchingLocalProtocolBeforeImport() {
+        val template = decodeConfig(exportConfig(workspace, board.id))
+        val spec = template.sources.single()
+        val local = source.copy(id = "local", protocol = Protocol.HA, url = "https://ha.local")
+        val base = Workspace(sources = listOf(local))
+        for (binding in listOf(
+            Binding(),
+            Binding(existingId = local.id),
+            Binding(existingId = "deleted"),
+            Binding(address = "ssl://broker.local"),
+            Binding(address = "ssl://user:password@broker.local:8883"),
+            Binding(address = "https://ha.local"),
+        )) {
+            assertNotNull(spec.bindingIssue(binding, base.sources))
+            rejected { planImport(base, template, mapOf(spec.id to binding)) }
+        }
+        val input = Binding(address = "  tcp://server.local:1883 ")
+        assertNull(spec.bindingIssue(input, base.sources))
+        val result = planImport(base, template, mapOf(spec.id to input)).after
+        assertEquals("tcp://server.local:1883", result.sources.last().url)
+        assertFalse(result.sources.last().enabled)
+    }
+
+    @Test
+    fun restoringTheEmptyHomeDoesNotReportAnInternalIdCollision() {
+        val empty = Workspace()
+        val file = decodeConfig(exportConfig(empty, null))
+        val plan = planImport(empty, file, emptyMap())
+        assertTrue(plan.replaceEmptyHome)
+        assertEquals(
+            "首页",
+            plan.after.boards
+                .single()
+                .name,
+        )
+        assertNotEquals(
+            empty.boards.single().id,
+            plan.after.boards
+                .single()
+                .id,
+        )
+        assertTrue(plan.conflicts.isEmpty())
+    }
+
+    @Test
+    fun invalidImportDoesNotBecomeAnEmptyWorkspace() {
+        for (text in listOf("", "  ", "\uFEFF\n", "{}", "[]", "AIOT1:abc")) {
+            rejected { decodeConfig(text.encodeToByteArray()) }
+        }
+        rejected { decodeQr("AIOT1:") }
+        rejected { decodeQr("https://example.org/") }
+        val bytes = exportConfig(workspace, null)
+        val file = readConfigBytes(bytes.inputStream())
+        assertEquals(decodeConfig(file), decodeQr(requireNotNull(qrContent(file))))
+    }
+
+    @Test
     fun limitsApplyToRawStreamsNestedDocumentsAndInflatedQrPayloads() {
         val oversized = ByteArray(1024 * 1024 + 1) { 32 }
         rejected { readConfigBytes(oversized.inputStream()) }

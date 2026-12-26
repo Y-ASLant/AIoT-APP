@@ -27,6 +27,7 @@ import compose.iot.ui.design.AppEntry
 import compose.iot.ui.design.AppSwitchPreference
 import compose.iot.ui.design.SectionHeading
 import compose.iot.ui.theme.LocalAppearance
+import compose.iot.ui.v2.TransferRoute
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.extended.Alarm
 import top.yukonga.miuix.kmp.icon.extended.Info
@@ -64,7 +65,7 @@ fun SettingsPage(
             AppEntry("告警规则", MiuixIcons.Alarm, if (alertsAllowed) null else "通知已关闭") {
                 navController.navigate("alerts")
             }
-            AppEntry("备份与分享", MiuixIcons.Share) { navController.navigate("transfer") }
+            AppEntry("导入与导出", MiuixIcons.Share) { navController.navigate(TransferRoute(importing = false)) }
         }
         AppCard(Modifier.fillMaxWidth()) {
             AppSwitchPreference(

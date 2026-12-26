@@ -4,12 +4,25 @@ import compose.iot.core.Board
 import compose.iot.core.Source
 import compose.iot.core.Workspace
 import compose.iot.core.newId
-import compose.iot.core.validateSource
+import compose.iot.core.validateEndpoint
 
 internal data class Binding(
     val existingId: String? = null,
     val address: String = "",
 )
+
+internal fun SourceSpec.bindingIssue(
+    binding: Binding,
+    local: List<Source>,
+): String? {
+    if (binding.existingId != null) {
+        return if (local.any { it.id == binding.existingId && it.protocol == protocol }) null else "请重新选择同协议的数据源"
+    }
+    val address = binding.address.trim()
+    if (address.isEmpty()) return "请填写地址或绑定已有数据源"
+    if (address.length > 1024) return "服务器地址过长"
+    return validateEndpoint(protocol, address)
+}
 
 internal data class ImportPlan(
     val before: Workspace,
@@ -54,7 +67,6 @@ internal fun planImport(
     bindings: Map<String, Binding>,
 ): ImportPlan {
     val conflicts = mutableListOf<String>()
-    val occupied = hashSetOf<String>()
     val names = Names()
     val endpoints = hashSetOf<String>()
     val topics = hashSetOf<Pair<String, String>>()
@@ -63,31 +75,17 @@ internal fun planImport(
         base.sources.isEmpty() && base.devices.isEmpty() && base.points.isEmpty() && base.rules.isEmpty() &&
             (base.boards.isEmpty() || base.boards.singleOrNull()?.let { it.name == "首页" && it.tiles.isEmpty() } == true)
     for (source in base.sources) {
-        occupied.add(source.id)
         names.reserve("source", source.name)
         origin(source.url)?.let { endpoints.add(it) }
     }
     for (device in base.devices) {
-        occupied.add(device.id)
         names.reserve("device:${device.sourceId}", device.name)
     }
     for (point in base.points) {
-        occupied.add(point.id)
         baseDevices[point.deviceId]?.let { topics.add(it.sourceId to point.topic) }
     }
-    for (board in base.boards) {
-        occupied.add(board.id)
-        if (!pristine) names.reserve("board", board.name)
-        for (tile in board.tiles) occupied.add(tile.id)
-    }
-    for (rule in base.rules) occupied.add(rule.id)
-
-    fun trackId(
-        id: String,
-        label: String,
-    ) {
-        if (id in occupied) conflicts.add("$label · 标识已占用，分配新标识")
-    }
+    // IDs are always remapped; only show collisions that affect the user's names or connections.
+    if (!pristine) base.boards.forEach { names.reserve("board", it.name) }
 
     fun uniqueName(
         scope: String,
@@ -104,18 +102,16 @@ internal fun planImport(
     val sourceIds =
         file.sources.associate { spec ->
             val binding = bindings[spec.id] ?: Binding(address = spec.url)
+            spec.bindingIssue(binding, base.sources)?.let { throw TransferIssue("「${spec.name}」$it") }
             val id =
                 if (binding.existingId != null) {
-                    val existing =
-                        base.sources.singleOrNull { it.id == binding.existingId && it.protocol == spec.protocol }
-                            ?: throw TransferIssue("请绑定本机已有的同协议数据源")
+                    val existing = base.sources.first { it.id == binding.existingId }
                     bound.add(spec.id)
-                    conflicts.add("数据源「${spec.name}」复用「${existing.name}」，保留本机连接与凭据")
+                    val label = if (spec.name == existing.name) "复用「${existing.name}」" else "「${spec.name}」绑定到「${existing.name}」"
+                    conflicts.add("$label，保留本机连接与凭据")
                     existing.id
                 } else {
                     val source = spec.newSource(binding.address.trim())
-                    ensureTransfer(source.url.length <= 1024 && validateSource(source) == null, "请检查「${spec.name}」的连接地址，勿包含凭据、查询或片段")
-                    trackId(spec.id, "数据源「${spec.name}」")
                     origin(source.url)?.let { if (!endpoints.add(it)) conflicts.add("数据源「${spec.name}」地址重复，仍新增为独立停用源") }
                     sources.add(source.copy(name = uniqueName("source", "数据源", spec.name)))
                     source.id
@@ -126,7 +122,6 @@ internal fun planImport(
     val deviceSources = hashMapOf<String, String>()
     val devices =
         file.devices.map { device ->
-            trackId(device.id, "设备「${device.name}」")
             val sourceId = sourceIds.getValue(device.sourceId)
             val id = newId()
             deviceIds[device.id] = id
@@ -142,7 +137,6 @@ internal fun planImport(
     val boundPoints = hashSetOf<String>()
     val points =
         file.points.map { point ->
-            trackId(point.id, "数据点「${point.name}」")
             val source = deviceSources.getValue(point.deviceId)
             if (source in bound) {
                 boundPoints.add(point.id)
@@ -157,17 +151,14 @@ internal fun planImport(
         }
     val boards =
         file.boards.map { board ->
-            trackId(board.id, "面板「${board.name}」")
             val tiles =
                 board.tiles.map { tile ->
-                    trackId(tile.id, "面板「${board.name}」的${tile.control.label}控件")
                     tile.copy(id = newId(), pointId = if (tile.pointId.isEmpty()) "" else pointIds.getValue(tile.pointId))
                 }
             Board(name = uniqueName("board", "面板", board.name), tiles = tiles)
         }
     val rules =
         file.rules.map { rule ->
-            trackId(rule.id, "${rule.type.label}告警")
             rule.copy(id = newId(), pointId = pointIds.getValue(rule.pointId), enabled = rule.enabled && rule.pointId !in boundPoints)
         }
     val defaults = Workspace(boards = emptyList())

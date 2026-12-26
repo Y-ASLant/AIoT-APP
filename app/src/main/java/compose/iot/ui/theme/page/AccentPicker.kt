@@ -1,8 +1,11 @@
 // Adapted from Asphyxia-QAQ/Eclipse-Thermal-Android (Accent.kt) — GPL-3.0
 package compose.iot.ui.theme.page
 
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.indication
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.selection.selectable
@@ -12,6 +15,7 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.graphics.Brush
@@ -73,6 +77,7 @@ internal fun AccentPicker(
         Row(Modifier.fillMaxWidth().selectableGroup()) {
             accents.forEach { (value, name) ->
                 val active = hue == value
+                val interaction = remember { MutableInteractionSource() }
                 val swatch = remember(value, dark, system) { if (value < 0) system else accentColor(value, dark) }
                 Box(
                     Modifier
@@ -81,7 +86,7 @@ internal fun AccentPicker(
                         .selectable(
                             selected = active,
                             role = Role.RadioButton,
-                            interactionSource = null,
+                            interactionSource = interaction,
                             indication = null,
                             onClick = {
                                 custom = false
@@ -95,6 +100,8 @@ internal fun AccentPicker(
                             .widthIn(max = 36.dp)
                             .fillMaxWidth()
                             .aspectRatio(1f)
+                            .clip(CircleShape)
+                            .indication(interaction, LocalIndication.current)
                             .then(if (active) Modifier.border(2.dp, swatch, CircleShape) else Modifier)
                             .padding(4.dp)
                             .background(swatch, CircleShape),

@@ -1,5 +1,6 @@
 package compose.iot.core
 
+import compose.iot.core.transfer.ImportPlan
 import kotlinx.coroutines.*
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.*
@@ -136,9 +137,22 @@ class AppHub(
         if (!ready.value) return
         val old = config.value
         val updated = change(old).cleanReferences()
-        if (updated == old) return
+        if (updated != old) persistEdit(old, updated)
+    }
+
+    // Check and apply on the main dispatcher before suspending. A second confirmation cannot replay the same plan.
+    internal suspend fun commitImport(plan: ImportPlan): Boolean {
+        if (!ready.value || storageError.value != null || config.value !== plan.before) return false
+        persistEdit(plan.before, plan.after).join()
+        return storageError.value == null
+    }
+
+    private fun persistEdit(
+        old: Workspace,
+        updated: Workspace,
+    ): Job {
         applyConfig(updated)
-        write {
+        return write {
             save(updated)
             if (old.historyDays != updated.historyDays || old.historyLimit != updated.historyLimit) {
                 trim(updated.historyDays, updated.historyLimit)

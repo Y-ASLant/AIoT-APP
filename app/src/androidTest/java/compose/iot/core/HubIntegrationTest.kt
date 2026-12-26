@@ -5,6 +5,9 @@ import android.content.ContextWrapper
 import android.content.SharedPreferences
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import compose.iot.core.transfer.decodeConfig
+import compose.iot.core.transfer.exportConfig
+import compose.iot.core.transfer.planImport
 import compose.iot.core.transport.Connections
 import compose.iot.data.room.AndroidStore
 import compose.iot.data.room.AppDatabase
@@ -94,6 +97,28 @@ class HubIntegrationTest {
             val reopened = AndroidStore(isolated, db, CredentialVault(prefix))
             assertEquals(current, reopened.load().workspace)
             assertEquals(login, reopened.credentials(real.id))
+        }
+
+    @Test
+    fun importRejectsStalePreviewsAndPersistsExactlyOnce() =
+        runBlocking {
+            hub.start()
+            withTimeout(10000) { hub.ready.first { it } }
+            val incoming = Workspace(boards = listOf(Board(name = "客厅", tiles = listOf(Tile(pointId = "", control = Control.VIDEO)))))
+            val file = decodeConfig(exportConfig(incoming, null))
+            val stale = planImport(hub.config.value, file, emptyMap())
+            val plan =
+                withContext(Dispatchers.Main) {
+                    hub.edit { it.copy(boards = listOf(Board(name = "书房"))) }
+                    assertFalse(hub.commitImport(stale))
+                    val current = planImport(hub.config.value, file, emptyMap())
+                    assertTrue(hub.commitImport(current))
+                    assertFalse(hub.commitImport(current))
+                    current
+                }
+            val restored = AndroidStore(isolated, db, CredentialVault(prefix)).load().workspace
+            assertEquals(listOf("书房", "客厅"), restored.boards.map { it.name })
+            assertEquals(plan.after, restored)
         }
 
     @Test

@@ -80,9 +80,12 @@ internal fun AppRadioOption(
     selected: Boolean,
     onClick: () -> Unit,
     summary: String? = null,
+    enabled: Boolean = true,
 ) {
     RadioButtonPreference(
         title = title,
+        modifier = Modifier.clipRowFeedback(),
+        enabled = enabled,
         selected = selected,
         onClick = onClick,
         summary = summary,
@@ -152,7 +155,7 @@ internal fun AppSwitchPreference(
         enabled = enabled,
         insideMargin = insideMargin,
         modifier =
-            modifier.heightIn(min = 48.dp).clearAndSetSemantics {
+            modifier.clipRowFeedback().clearAndSetSemantics {
                 role = Role.Switch
                 toggleableState = ToggleableState(checked)
                 text = AnnotatedString(if (summary.isNullOrBlank()) title else "$title，$summary")
@@ -187,7 +190,7 @@ internal fun AppArrowPreference(
         enabled = enabled,
         onClick = onClick,
         modifier =
-            Modifier.semantics(mergeDescendants = true) {
+            Modifier.clipRowFeedback().semantics(mergeDescendants = true) {
                 role = Role.Button
                 if (!enabled) disabled()
             },

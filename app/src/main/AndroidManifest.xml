@@ -46,6 +46,14 @@
             </intent-filter>
             <meta-data android:name="android.appwidget.provider" android:resource="@xml/point_widget_info" />
         </receiver>
+        <!-- The library capture activity forces sensorLandscape. Only our scanner needs portrait. -->
+        <activity android:name="com.journeyapps.barcodescanner.CaptureActivity" tools:node="remove" />
+        <activity
+            android:name=".ui.v2.ConfigScannerActivity"
+            android:exported="false"
+            android:screenOrientation="portrait"
+            android:theme="@style/Theme.AIOT_Compose" />
+
         <activity
             android:name=".widget.WidgetActivity"
             android:exported="false"

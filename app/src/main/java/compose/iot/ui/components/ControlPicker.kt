@@ -9,13 +9,16 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import compose.iot.core.Control
 import compose.iot.ui.design.AppButton
 import compose.iot.ui.design.AppTabs
+import compose.iot.ui.design.clipRowFeedback
 import top.yukonga.miuix.kmp.basic.*
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.extended.ChevronForward
@@ -42,7 +45,9 @@ internal fun ControlPicker(
     val focus = LocalFocusManager.current
     BasicComponent(
         title = "控件类型",
-        insideMargin = PaddingValues(horizontal = 4.dp, vertical = 12.dp),
+        modifier = Modifier.clipRowFeedback().semantics { stateDescription = if (expanded) "已展开" else "已收起" },
+        role = Role.Button,
+        insideMargin = PaddingValues(horizontal = 8.dp, vertical = 12.dp),
         onClick = {
             focus.clearFocus()
             actuators = value.actuator

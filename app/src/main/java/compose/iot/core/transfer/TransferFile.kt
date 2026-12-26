@@ -11,8 +11,8 @@ import compose.iot.core.Source
 import compose.iot.core.Workspace
 import compose.iot.core.removeRetiredSources
 import compose.iot.core.validEntityId
+import compose.iot.core.validateEndpoint
 import compose.iot.core.validatePoint
-import compose.iot.core.validateSource
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
@@ -179,6 +179,7 @@ private fun checkStructure(text: String) {
 internal fun decodeConfig(bytes: ByteArray): TransferFile {
     checkSize(bytes.size)
     val text = bytes.decodeToString(throwOnInvalidSequence = true).removePrefix("\uFEFF")
+    ensureTransfer(text.isNotBlank(), "配置文件为空")
     checkStructure(text)
     val cleanup = removeRetiredSources(text)
     val file =
@@ -211,6 +212,7 @@ internal fun qrContent(bytes: ByteArray): String? {
 internal fun decodeQr(content: String): TransferFile {
     ensureTransfer(content.length <= QR_LIMIT && content.startsWith(QR_PREFIX), "不是支持的 AIoT 配置二维码")
     val bytes = Base64.getUrlDecoder().decode(content.substring(QR_PREFIX.length))
+    ensureTransfer(bytes.isNotEmpty(), "配置二维码为空")
     return GZIPInputStream(ByteArrayInputStream(bytes)).use { decodeConfig(readConfigBytes(it)) }
 }
 
@@ -279,7 +281,7 @@ private fun TransferFile.validate() {
             ensureTransfer(source.url.isEmpty(), "模板不可携带连接地址")
         } else {
             ensureTransfer(
-                source.url.length <= 1024 && origin(source.url) == source.url && validateSource(source.newSource(source.url)) == null,
+                source.url.length <= 1024 && origin(source.url) == source.url && validateEndpoint(source.protocol, source.url) == null,
                 "数据源地址无效或包含敏感信息",
             )
         }

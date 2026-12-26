@@ -1,14 +1,19 @@
 package compose.iot.ui.v2
 
 import android.Manifest
+import android.app.Activity
 import android.content.ActivityNotFoundException
-import android.content.ClipData
-import android.content.ContentResolver
 import android.content.Context
 import android.content.Intent
-import android.graphics.Bitmap
+import android.content.pm.PackageManager
+import android.provider.Settings
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts.OpenDocument
+import androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia
+import androidx.activity.result.contract.ActivityResultContracts.RequestPermission
+import androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -18,323 +23,272 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.FilterQuality
-import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.core.content.FileProvider
-import androidx.lifecycle.ViewModel
+import androidx.core.content.edit
+import androidx.core.net.toUri
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
-import com.google.zxing.BarcodeFormat
-import com.google.zxing.EncodeHintType
-import com.google.zxing.WriterException
-import com.google.zxing.qrcode.QRCodeWriter
-import com.google.zxing.qrcode.decoder.ErrorCorrectionLevel
-import com.journeyapps.barcodescanner.ScanContract
-import com.journeyapps.barcodescanner.ScanOptions
-import compose.iot.core.Hub
-import compose.iot.core.transfer.*
+import compose.iot.core.AppHub
+import compose.iot.core.Workspace
 import compose.iot.ui.components.ActionDialog
-import compose.iot.ui.components.OptionPicker
-import compose.iot.ui.design.AppArrowPreference
-import compose.iot.ui.design.AppButton
-import compose.iot.ui.design.AppCard
-import compose.iot.ui.design.SectionHeading
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
-import top.yukonga.miuix.kmp.basic.BasicComponent
-import top.yukonga.miuix.kmp.basic.ButtonDefaults
-import top.yukonga.miuix.kmp.basic.HorizontalDivider
-import top.yukonga.miuix.kmp.basic.LinearProgressIndicator
-import top.yukonga.miuix.kmp.basic.Text
+import compose.iot.ui.components.ChoiceSheet
+import compose.iot.ui.design.*
+import compose.iot.ui.theme.LocalAppearance
+import kotlinx.serialization.Serializable
+import top.yukonga.miuix.kmp.basic.*
+import top.yukonga.miuix.kmp.icon.MiuixIcons
+import top.yukonga.miuix.kmp.icon.extended.*
 import top.yukonga.miuix.kmp.theme.MiuixTheme
-import java.io.File
-import java.io.IOException
 
-private const val JSON_MIME = "application/json"
+@Serializable
+internal data class TransferRoute(
+    val importing: Boolean,
+)
 
-// Keep large documents out of the saved-state Bundle, including during scanner/picker rotations.
-private class TransferSession : ViewModel() {
-    var pending: ByteArray? = null
-    var incoming by mutableStateOf<TransferFile?>(null)
-    var bindings by mutableStateOf<Map<String, Binding>>(emptyMap())
-    var plan by mutableStateOf<ImportPlan?>(null)
-    var reviewError by mutableStateOf<String?>(null)
+@Composable
+internal fun TransferPage(
+    hub: AppHub,
+    importing: Boolean,
+    onBack: () -> Unit,
+    onOpenBoard: () -> Unit,
+) {
+    val context = LocalContext.current
+    val app = context.applicationContext
+    val session = viewModel { TransferSession(hub) }
+    val config by hub.config.collectAsStateWithLifecycle()
+    var importTab by rememberSaveable { mutableStateOf(importing) }
+    var boardId by rememberSaveable { mutableStateOf<String?>(null) }
+    var denied by rememberSaveable { mutableStateOf(false) }
 
-    fun closeReview() {
-        incoming = null
-        bindings = emptyMap()
-        plan = null
-        reviewError = null
+    fun launch(action: () -> Unit) {
+        try {
+            action()
+        } catch (_: ActivityNotFoundException) {
+            session.fail("未找到可用应用")
+        } catch (_: SecurityException) {
+            session.fail("没有访问权限")
+        }
+    }
+
+    val save =
+        rememberLauncherForActivityResult(StartActivityForResult()) { result ->
+            val uri = result.data?.data
+            session.finishSave(app, uri.takeIf { result.resultCode == Activity.RESULT_OK })
+            if (result.resultCode == Activity.RESULT_OK && uri == null) session.fail("未取得保存位置，请重新选择")
+        }
+    val file =
+        rememberLauncherForActivityResult(OpenDocument()) { uri ->
+            if (uri != null) session.loadFile(app, uri)
+        }
+    val photo =
+        rememberLauncherForActivityResult(PickVisualMedia()) { uri ->
+            if (uri != null) session.loadImage(app, uri)
+        }
+    val scan =
+        rememberLauncherForActivityResult(StartActivityForResult()) { result ->
+            when (result.resultCode) {
+                Activity.RESULT_OK -> {
+                    val text = result.data?.getStringExtra(ConfigScannerActivity.EXTRA_CODE)
+                    if (text == null) session.fail("未获取二维码内容") else session.loadCode(text)
+                }
+
+                Activity.RESULT_FIRST_USER -> {
+                    session.fail("无法打开相机，请检查权限或从图片导入")
+                }
+            }
+        }
+
+    fun startScan() = launch { scan.launch(Intent(context, ConfigScannerActivity::class.java)) }
+    val permission =
+        rememberLauncherForActivityResult(RequestPermission()) { granted ->
+            if (granted) startScan() else denied = true
+        }
+    LaunchedEffect(session.outputIntent) {
+        session.launchOutput { intent ->
+            if (intent.action == Intent.ACTION_CREATE_DOCUMENT) save.launch(intent) else context.startActivity(intent)
+        }
+    }
+
+    val step = session.step
+    val busy = session.busy
+
+    fun back() {
+        if (busy) return
+        if (step == TransferStep.Home) onBack() else session.back()
+    }
+    BackHandler(busy || step != TransferStep.Home || !LocalAppearance.current.predictiveBack, ::back)
+    val title =
+        when (step) {
+            TransferStep.Home -> "导入与导出"
+            is TransferStep.Code -> "配置二维码"
+            is TransferStep.Review -> if (step.plan == null) "绑定数据源" else "确认导入"
+            is TransferStep.Imported -> "导入完成"
+        }
+    EditorPage(title, ::back) { compact ->
+        if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+        when (step) {
+            TransferStep.Home -> {
+                Column(
+                    Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    AppTabs(listOf("导入", "导出"), if (importTab) 0 else 1, { if (!busy) importTab = it == 0 })
+                    if (importTab) {
+                        ImportOptions(
+                            enabled = !busy,
+                            chooseFile = { launch { file.launch(arrayOf("application/json", "text/json", "text/plain", "application/octet-stream")) } },
+                            chooseImage = { launch { photo.launch(PickVisualMediaRequest(PickVisualMedia.ImageOnly)) } },
+                            scan = {
+                                if (context.checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
+                                    startScan()
+                                } else {
+                                    launch { permission.launch(Manifest.permission.CAMERA) }
+                                }
+                            },
+                        )
+                    } else {
+                        ExportOptions(config, boardId, { boardId = it }, !busy) { session.export(app, boardId, it) }
+                    }
+                }
+            }
+
+            is TransferStep.Code -> {
+                QrPreview(step, !busy) { share -> session.exportImage(app, share) }
+            }
+
+            is TransferStep.Review -> {
+                TransferReview(step, config, busy, compact, session::changeBinding, session::advance)
+            }
+
+            is TransferStep.Imported -> {
+                ImportResult(step, onDone = onBack) {
+                    app.getSharedPreferences("app_settings", Context.MODE_PRIVATE).edit { putString("selected_board_id", step.board.id) }
+                    onOpenBoard()
+                }
+            }
+        }
+    }
+    if (denied) {
+        ActionDialog(
+            title = "未开启相机权限",
+            onDismiss = { denied = false },
+            confirmText = "去设置",
+            cancelText = "取消",
+            onConfirm = {
+                denied = false
+                launch { context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, "package:${context.packageName}".toUri())) }
+            },
+        ) { Text("也可从图片或文件导入。") }
+    }
+    session.error?.let { message ->
+        ActionDialog(title = "操作未完成", onDismiss = session::dismissError, confirmText = "知道了") { Text(message) }
     }
 }
 
 @Composable
-fun TransferPage(hub: Hub) {
-    val config by hub.config.collectAsStateWithLifecycle()
-    val context = LocalContext.current
-    val scope = rememberCoroutineScope()
-    val session = viewModel { TransferSession() }
-    var busy by remember { mutableStateOf(false) }
-    var selectedId by rememberSaveable { mutableStateOf<String?>(null) }
-    var qr by remember { mutableStateOf<ImageBitmap?>(null) }
-
-    fun runAction(
-        error: String,
-        report: (String) -> Unit = hub::notify,
-        action: suspend () -> Unit,
-    ) {
-        if (busy) return
-        busy = true
-        scope.launch {
-            try {
-                action()
-            } catch (issue: TransferIssue) {
-                report(issue.message ?: error)
-            } catch (_: ActivityNotFoundException) {
-                report("找不到可处理此操作的应用")
-            } catch (_: SecurityException) {
-                report("无访问权限，请重新授权或选择其他文件")
-            } catch (_: IOException) {
-                report(error)
-            } catch (_: IllegalArgumentException) {
-                // Serialization errors can quote untrusted input. Never surface or log them.
-                report(error)
-            } finally {
-                busy = false
-            }
-        }
+private fun ImportOptions(
+    enabled: Boolean,
+    chooseFile: () -> Unit,
+    chooseImage: () -> Unit,
+    scan: () -> Unit,
+) {
+    AppCard(Modifier.fillMaxWidth()) {
+        AppEntry("选择 JSON 文件", MiuixIcons.File, "≤ 1 MiB", enabled, chooseFile)
+        HorizontalDivider(Modifier.padding(start = 64.dp, end = 16.dp))
+        AppEntry("扫码导入", MiuixIcons.Scan, enabled = enabled, onClick = scan)
+        HorizontalDivider(Modifier.padding(start = 64.dp, end = 16.dp))
+        AppEntry("从图片识别", MiuixIcons.Album, enabled = enabled, onClick = chooseImage)
     }
+}
 
-    val create =
-        rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument(JSON_MIME)) { uri ->
-            val bytes = session.pending
-            session.pending = null
-            if (uri != null) {
-                runAction("写入失败，请检查目标文件与可用空间") {
-                    if (bytes == null) throw TransferIssue("导出已中断，请重试")
-                    withContext(Dispatchers.IO) {
-                        if (uri.scheme != ContentResolver.SCHEME_CONTENT) throw IOException()
-                        val output = context.contentResolver.openOutputStream(uri, "wt") ?: throw IOException()
-                        output.use { it.write(bytes) }
-                    }
-                    hub.notify("配置已导出")
-                }
-            }
-        }
-    val open =
-        rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-            if (uri != null) {
-                runAction("无法读取配置，请检查 JSON 格式和版本") {
-                    session.incoming =
-                        withContext(Dispatchers.IO) {
-                            if (uri.scheme != ContentResolver.SCHEME_CONTENT) throw IOException()
-                            val input = context.contentResolver.openInputStream(uri) ?: throw IOException()
-                            decodeConfig(input.use(::readConfigBytes))
-                        }
-                }
-            }
-        }
-    val scan =
-        rememberLauncherForActivityResult(ScanContract()) { result ->
-            val content = result.contents
-            if (content != null) {
-                runAction("二维码数据损坏或版本不兼容") {
-                    session.incoming = withContext(Dispatchers.Default) { decodeQr(content) }
-                }
-            }
-        }
-    val camera =
-        rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { allowed ->
-            if (!allowed) {
-                hub.notify("扫码需要相机权限，也可从文件导入")
-            } else {
-                runAction("无法启动相机，请改用文件导入") {
-                    scan.launch(
-                        ScanOptions()
-                            .setDesiredBarcodeFormats(ScanOptions.QR_CODE)
-                            .setPrompt("扫描 AIoT 配置二维码")
-                            .setBeepEnabled(false)
-                            .setOrientationLocked(false),
-                    )
-                }
-            }
-        }
-
-    val incoming = session.incoming
-    if (incoming != null) {
-        TransferReview(
-            file = incoming,
-            config = config,
-            bindings = session.bindings,
-            change = { id, binding -> session.bindings = session.bindings + (id to binding) },
-            plan = session.plan,
-            busy = busy,
-            error = session.reviewError,
-            dismissError = { session.reviewError = null },
-            cancel = { if (session.plan != null) session.plan = null else session.closeReview() },
-            preview = {
-                val before = hub.config.value
-                val bindings = session.bindings
-                runAction("配置无效，未导入", report = { session.reviewError = it }) {
-                    session.plan = withContext(Dispatchers.Default) { planImport(before, incoming, bindings) }
-                }
-            },
-            confirm = { plan ->
-                if (hub.config.value !== plan.before) {
-                    session.plan = null
-                    session.reviewError = "本机配置已更改，请重新检查冲突"
-                } else {
-                    hub.edit { current -> if (current === plan.before) plan.after else current }
-                    session.closeReview()
-                    hub.notify("已导入配置，请在设备页核对并启用")
-                }
-            },
+@Composable
+private fun ExportOptions(
+    config: Workspace,
+    boardId: String?,
+    select: (String?) -> Unit,
+    enabled: Boolean,
+    export: (ExportAction) -> Unit,
+) {
+    var choosing by rememberSaveable { mutableStateOf(false) }
+    val boards = config.boards
+    val index = boards.indexOfFirst { it.id == boardId }
+    val ready = enabled && (boardId == null || index >= 0)
+    SectionHeading("导出范围")
+    AppCard(Modifier.fillMaxWidth()) {
+        AppRadioOption("完整备份", boardId == null, { select(null) }, enabled = enabled)
+        HorizontalDivider(Modifier.padding(horizontal = 16.dp))
+        AppRadioOption(
+            "面板模板",
+            boardId != null,
+            { choosing = true },
+            summary = if (boardId == null) null else boards.getOrNull(index)?.name ?: "请重新选择面板",
+            enabled = enabled,
         )
     }
+    SectionHeading("导出方式")
+    AppCard(Modifier.fillMaxWidth()) {
+        AppEntry("保存 JSON 文件", MiuixIcons.Download, enabled = ready) { export(ExportAction.SAVE) }
+        HorizontalDivider(Modifier.padding(start = 64.dp, end = 16.dp))
+        AppEntry("分享文件", MiuixIcons.Share, enabled = ready) { export(ExportAction.SHARE) }
+        HorizontalDivider(Modifier.padding(start = 64.dp, end = 16.dp))
+        AppEntry("生成二维码", MiuixIcons.GridView, enabled = ready) { export(ExportAction.QR) }
+    }
+    DeviceHint(if (boardId == null) "不含凭据、遗嘱、视频地址和历史。分享前请核对主题和控制值。" else "仅含面板和关联配置，不含服务器地址。")
+    if (choosing) {
+        ChoiceSheet(
+            title = "选择面板",
+            choices = remember(boards) { boards.map { it.name } },
+            selectedIndex = index,
+            onDismiss = { choosing = false },
+            onSelect = {
+                select(boards[it].id)
+                choosing = false
+            },
+            summary = { "${boards[it].tiles.size} 个控件" },
+        )
+    }
+}
 
-    fun export(block: suspend (ByteArray) -> Unit) {
-        val snapshot = hub.config.value
-        val boardId = selectedId
-        runAction("导出失败，请检查配置") {
-            block(withContext(Dispatchers.Default) { exportConfig(snapshot, boardId) })
+@Composable
+private fun ColumnScope.QrPreview(
+    code: TransferStep.Code,
+    enabled: Boolean,
+    export: (Boolean) -> Unit,
+) {
+    Column(Modifier.fillMaxSize().padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Text(code.label, style = MiuixTheme.textStyles.title3, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Image(
+            bitmap = code.image,
+            contentDescription = "AIoT 配置二维码",
+            modifier = Modifier.weight(1f).widthIn(max = 460.dp).fillMaxWidth(),
+            filterQuality = FilterQuality.None,
+        )
+        DeviceHint(if (code.saved) "二维码已保存" else "仅向可信的人展示或分享。")
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            AppTextButton("保存图片", { export(false) }, Modifier.weight(1f), enabled = enabled)
+            AppTextButton("分享图片", { export(true) }, Modifier.weight(1f), enabled = enabled, colors = ButtonDefaults.textButtonColorsPrimary())
         }
     }
+}
 
-    val choices =
-        remember(config.boards) {
-            buildList {
-                add("完整备份")
-                config.boards.forEach { add("面板模板 · ${it.name}") }
-            }
-        }
-    val selected = selectedId?.let { id -> config.boards.find { it.id == id } }
-    val selection =
-        when {
-            selectedId == null -> choices.first()
-            selected == null -> "面板已删除，请重新选择"
-            else -> "面板模板 · ${selected.name}"
-        }
-    val idle = !busy && incoming == null
-    val ready = idle && (selectedId == null || selected != null)
+@Composable
+private fun ImportResult(
+    result: TransferStep.Imported,
+    onDone: () -> Unit,
+    onOpenBoard: () -> Unit,
+) {
     Column(
-        Modifier
-            .fillMaxSize()
-            .imePadding()
-            .verticalScroll(rememberScrollState())
-            .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+        modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterVertically),
     ) {
-        SectionHeading("导出")
-        AppCard(Modifier.fillMaxWidth()) {
-            if (idle) {
-                OptionPicker("导出范围", selection, choices, framed = false) { index ->
-                    selectedId = if (index == 0) null else config.boards[index - 1].id
-                }
-            } else {
-                BasicComponent(title = "导出范围", summary = selection, enabled = false)
-            }
-            Column(Modifier.padding(horizontal = 16.dp).padding(bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                DeviceHint("不含凭据、遗嘱、视频地址和历史。分享前请检查主题和控制值。")
-                AppButton(
-                    onClick = {
-                        export { bytes ->
-                            session.pending = bytes
-                            create.launch(if (selectedId == null) "AIoT-backup.json" else "AIoT-board.json")
-                        }
-                    },
-                    enabled = ready,
-                    modifier = Modifier.fillMaxWidth(),
-                    colors = ButtonDefaults.buttonColorsPrimary(),
-                ) { Text("导出 JSON 文件") }
-            }
-            HorizontalDivider(Modifier.padding(horizontal = 16.dp))
-            AppArrowPreference(
-                title = "分享文件",
-                onClick = {
-                    export { bytes ->
-                        val intent = withContext(Dispatchers.IO) { shareIntent(context, bytes) }
-                        context.startActivity(Intent.createChooser(intent, "分享配置"))
-                    }
-                },
-                enabled = ready,
-            )
-            AppArrowPreference(
-                title = "显示二维码",
-                onClick = {
-                    export { bytes ->
-                        qr = withContext(Dispatchers.Default) { qrImage(bytes) }
-                        if (qr == null) hub.notify("超出二维码容量，请改用分享文件或导出 JSON")
-                    }
-                },
-                enabled = ready,
-            )
-        }
-        SectionHeading("导入")
-        AppCard(Modifier.fillMaxWidth()) {
-            AppArrowPreference(
-                title = "选择文件（≤ 1 MiB）",
-                onClick = { runAction("无法选择文件") { open.launch(arrayOf("*/*")) } },
-                enabled = idle,
-            )
-            AppArrowPreference(
-                title = "扫码导入",
-                onClick = { runAction("无法请求相机权限") { camera.launch(Manifest.permission.CAMERA) } },
-                enabled = idle,
-            )
-        }
-        if (busy && incoming == null) LinearProgressIndicator(Modifier.fillMaxWidth())
+        Icon(MiuixIcons.Ok, null, Modifier.size(52.dp), tint = MiuixTheme.colorScheme.primary)
+        Text("已导入 ${result.count} 个面板", style = MiuixTheme.textStyles.title2, textAlign = TextAlign.Center)
+        if (result.newSources > 0) DeviceHint("${result.newSources} 个新数据源已停用，请在设备页补填凭据并启用。")
+        AppTextButton("查看面板", onOpenBoard, Modifier.fillMaxWidth(), colors = ButtonDefaults.textButtonColorsPrimary())
+        AppTextButton("完成", onDone, Modifier.fillMaxWidth())
     }
-    qr?.let { image ->
-        ActionDialog(title = "配置二维码", onDismiss = { qr = null }, confirmText = "关闭") {
-            // A scrollable dialog must still show the whole code at once, including in landscape.
-            val maxSide = LocalWindowInfo.current.containerDpSize.height * 0.4f
-            Image(
-                image,
-                "在另一台设备使用扫码导入",
-                Modifier
-                    .align(Alignment.CenterHorizontally)
-                    .widthIn(max = maxSide)
-                    .fillMaxWidth()
-                    .aspectRatio(1f),
-                filterQuality = FilterQuality.None,
-            )
-            DeviceHint("仅向可信的人展示。")
-        }
-    }
-}
-
-private fun shareIntent(
-    context: Context,
-    bytes: ByteArray,
-): Intent {
-    val folder = File(context.cacheDir, "transfer")
-    if (!folder.isDirectory && !folder.mkdirs()) throw IOException()
-    val cutoff = System.currentTimeMillis() - 86_400_000L
-    folder.listFiles()?.forEach { if (it.lastModified() < cutoff) it.delete() }
-    val file = File.createTempFile("AIoT-", ".json", folder)
-    file.writeBytes(bytes)
-    val uri = FileProvider.getUriForFile(context, "${context.packageName}.transfer", file)
-    return Intent(Intent.ACTION_SEND).apply {
-        type = JSON_MIME
-        putExtra(Intent.EXTRA_STREAM, uri)
-        clipData = ClipData.newRawUri("AIoT", uri)
-        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-    }
-}
-
-private fun qrImage(bytes: ByteArray): ImageBitmap? {
-    val content = qrContent(bytes) ?: return null
-    val matrix =
-        try {
-            QRCodeWriter().encode(content, BarcodeFormat.QR_CODE, 0, 0, mapOf(EncodeHintType.ERROR_CORRECTION to ErrorCorrectionLevel.M))
-        } catch (_: WriterException) {
-            return null
-        }
-    val size = matrix.width
-    val pixels = IntArray(size * size) { if (matrix[it % size, it / size]) android.graphics.Color.BLACK else android.graphics.Color.WHITE }
-    return Bitmap.createBitmap(pixels, size, size, Bitmap.Config.RGB_565).asImageBitmap()
 }

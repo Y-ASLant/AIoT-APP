@@ -1,6 +1,9 @@
 package compose.iot.ui.v2
 
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.indication
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
@@ -22,6 +25,10 @@ import top.yukonga.miuix.kmp.basic.*
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.extended.*
 import top.yukonga.miuix.kmp.theme.MiuixTheme
+import top.yukonga.miuix.kmp.utils.MiuixIndication
+
+private val lightFeedback = MiuixIndication(Color.White)
+private val overviewInset = 8.dp
 
 @Composable
 internal fun BoardOverview(
@@ -44,7 +51,7 @@ internal fun BoardOverview(
         }
     if (board.tiles.isEmpty()) {
         SignalCard { tint ->
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(Modifier.padding(start = overviewInset), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 StatusDot(if (online > 0) Color(0xFF60F7C4) else tint)
                 Text(status, style = MiuixTheme.textStyles.footnote1, color = Color.White.copy(.86f))
             }
@@ -52,6 +59,7 @@ internal fun BoardOverview(
             if (workspace.devices.isNotEmpty()) {
                 Text(
                     "${workspace.devices.size} 台设备 · ${workspace.points.size} 个数据点",
+                    modifier = Modifier.padding(start = overviewInset),
                     color = Color.White.copy(.82f),
                     style = MiuixTheme.textStyles.body2,
                 )
@@ -60,14 +68,14 @@ internal fun BoardOverview(
         return
     }
     val colors = MiuixTheme.colorScheme
-    AppCard(Modifier.fillMaxWidth(), insideMargin = PaddingValues(horizontal = 14.dp, vertical = 6.dp)) {
+    AppCard(Modifier.fillMaxWidth(), insideMargin = PaddingValues(6.dp)) {
         BoxWithConstraints(Modifier.fillMaxWidth()) {
             val selector: @Composable (Modifier) -> Unit = { modifier ->
                 BoardSelector(board.name, onManage, colors.onSurface, modifier, large = false)
             }
-            val state: @Composable () -> Unit = {
+            val state: @Composable (Modifier) -> Unit = { modifier ->
                 Row(
-                    Modifier.heightIn(min = 48.dp).clickable(role = Role.Button, onClickLabel = "管理设备", onClick = onDevices),
+                    modifier.overviewAction(onDevices, label = "管理设备"),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
@@ -79,19 +87,37 @@ internal fun BoardOverview(
             if (maxWidth < 260.dp * LocalDensity.current.fontScale) {
                 Column {
                     selector(Modifier.fillMaxWidth())
-                    state()
+                    state(Modifier.fillMaxWidth())
                 }
             } else {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
                     selector(Modifier.weight(1f))
-                    state()
+                    state(Modifier)
                 }
             }
         }
         if (editing) {
-            Text("长按拖动排序 · 自动保存", Modifier.padding(bottom = 8.dp), style = MiuixTheme.textStyles.body2, color = colors.primary)
+            Text("长按拖动排序 · 自动保存", Modifier.padding(horizontal = overviewInset, vertical = 4.dp), style = MiuixTheme.textStyles.body2, color = colors.primary)
         }
     }
+}
+
+@Composable
+private fun Modifier.overviewAction(
+    onClick: () -> Unit,
+    label: String? = null,
+    onDark: Boolean = false,
+): Modifier {
+    val interaction = remember { MutableInteractionSource() }
+    // Keep the full touch target, but draw feedback only around the visible group.
+    return this
+        .heightIn(min = 48.dp)
+        .clickable(interactionSource = interaction, indication = null, role = Role.Button, onClickLabel = label, onClick = onClick)
+        .wrapContentSize(Alignment.CenterStart)
+        .clipRowFeedback()
+        .indication(interaction, if (onDark) lightFeedback else LocalIndication.current)
+        .heightIn(min = 40.dp)
+        .padding(horizontal = overviewInset, vertical = 4.dp)
 }
 
 @Composable
@@ -103,7 +129,7 @@ private fun BoardSelector(
     large: Boolean,
 ) {
     Row(
-        modifier.heightIn(min = 48.dp).clickable(role = Role.Button, onClick = onManage),
+        modifier.overviewAction(onManage, onDark = large),
         horizontalArrangement = Arrangement.spacedBy(7.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -181,7 +207,7 @@ private fun ProtocolTile(
     onClick: () -> Unit,
 ) {
     val c = MiuixTheme.colorScheme
-    AppCard(modifier, insideMargin = PaddingValues(14.dp), onClick = onClick, showIndication = true) {
+    AppCard(modifier, insideMargin = PaddingValues(14.dp), onClick = onClick) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
             Icon(painterResource(icon), null, Modifier.size(28.dp), tint = c.primary)
             Icon(MiuixIcons.ChevronForward, null, Modifier.size(16.dp), tint = c.onSurfaceVariantActions)

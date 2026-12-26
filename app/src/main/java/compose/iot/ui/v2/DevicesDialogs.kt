@@ -22,6 +22,7 @@ import compose.iot.ui.components.LinkButton
 import compose.iot.ui.components.OptionPicker
 import compose.iot.ui.design.AppSwitchPreference
 import compose.iot.ui.design.AppTextField
+import compose.iot.ui.design.clipRowFeedback
 import top.yukonga.miuix.kmp.basic.*
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.extended.ChevronForward
@@ -105,8 +106,8 @@ internal fun DeviceOptions(
 ) {
     var expanded by rememberSaveable { mutableStateOf(initiallyExpanded) }
     BasicComponent(
-        modifier = Modifier.semantics { stateDescription = if (expanded) "已展开" else "已收起" },
-        insideMargin = PaddingValues(vertical = 6.dp),
+        modifier = Modifier.clipRowFeedback().semantics { stateDescription = if (expanded) "已展开" else "已收起" },
+        insideMargin = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
         title = title,
         role = Role.Button,
         onClickLabel = if (expanded) "收起$title" else "展开$title",

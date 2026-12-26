@@ -40,7 +40,6 @@ internal fun LinkButton(
         onClick = onClick,
         modifier = modifier,
         enabled = enabled,
-        minHeight = 44.dp,
         insideMargin = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
         colors =
             ButtonDefaults.textButtonColors(
@@ -66,7 +65,6 @@ internal fun ChoicePill(
         modifier = modifier.semantics { this.selected = selected },
         enabled = enabled,
         cornerRadius = 10.dp,
-        minHeight = 40.dp,
         insideMargin = PaddingValues(horizontal = 14.dp, vertical = 9.dp),
         colors = if (selected) ButtonDefaults.textButtonColorsPrimary() else ButtonDefaults.textButtonColors(),
         textStyle = MiuixTheme.textStyles.body2,

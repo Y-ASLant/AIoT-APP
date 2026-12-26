@@ -1,8 +1,10 @@
 package compose.iot.ui.design
 
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
@@ -14,6 +16,10 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 internal val themeCardRadius = 14.dp
 internal val actionRadius = 12.dp
 private val actionPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp)
+private val rowShape = RoundedCornerShape(actionRadius)
+
+// Miuix draws its indication over the entire row. Clip before the click target, not its content.
+internal fun Modifier.clipRowFeedback(): Modifier = clip(rowShape)
 
 @Composable
 internal fun SectionHeading(
@@ -34,7 +40,6 @@ internal fun AppCard(
     cornerRadius: Dp = themeCardRadius,
     insideMargin: PaddingValues = CardDefaults.InsideMargin,
     colors: CardColors = CardDefaults.defaultColors(),
-    showIndication: Boolean = false,
     onClick: (() -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
@@ -46,7 +51,7 @@ internal fun AppCard(
             cornerRadius = cornerRadius,
             insideMargin = insideMargin,
             colors = colors,
-            showIndication = showIndication,
+            showIndication = true,
             onClick = onClick,
             content = content,
         )

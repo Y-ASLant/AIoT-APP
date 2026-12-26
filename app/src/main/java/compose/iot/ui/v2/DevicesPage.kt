@@ -33,6 +33,7 @@ import compose.iot.ui.design.AppTabs
 import compose.iot.ui.design.AppTextField
 import compose.iot.ui.design.SectionHeading
 import compose.iot.ui.design.StatusDot
+import compose.iot.ui.design.clipRowFeedback
 import top.yukonga.miuix.kmp.basic.*
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.extended.Add
@@ -336,7 +337,7 @@ private fun ManageCard(
 ) {
     AppCard(modifier = modifier.fillMaxWidth()) {
         BasicComponent(
-            modifier = Modifier.semantics { stateDescription = if (collapsed) "已收起" else "已展开" },
+            modifier = Modifier.clipRowFeedback().semantics { stateDescription = if (collapsed) "已收起" else "已展开" },
             insideMargin = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
             onClick = { onCollapse(!collapsed) },
             onClickLabel = if (collapsed) "展开$name" else "收起$name",

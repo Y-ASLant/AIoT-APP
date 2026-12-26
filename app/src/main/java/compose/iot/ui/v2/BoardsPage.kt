@@ -43,7 +43,7 @@ fun BoardsPage(
     val workspace by hub.config.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val settings = remember(context) { context.getSharedPreferences("app_settings", Context.MODE_PRIVATE) }
-    var selected by rememberSaveable { mutableStateOf(settings.getString("selected_board_id", null)) }
+    var selected by remember(settings) { mutableStateOf(settings.getString("selected_board_id", null)) }
     val board = workspace.boards.find { it.id == selected } ?: workspace.boards.first()
     LaunchedEffect(board.id) {
         if (settings.getString("selected_board_id", null) != board.id) {
@@ -222,9 +222,11 @@ private fun BoardMenu(
         onSelect = { onSelect(boards[it]) },
     ) {
         HorizontalDivider()
-        BasicComponent(title = "新建面板", startAction = { Icon(MiuixIcons.Add, null) }, onClick = { onAction(BoardAction.CREATE) })
-        BasicComponent(title = "重命名当前面板", startAction = { Icon(MiuixIcons.Edit, null) }, onClick = { onAction(BoardAction.RENAME) })
+        val menuItem = Modifier.clipRowFeedback()
+        BasicComponent(modifier = menuItem, title = "新建面板", startAction = { Icon(MiuixIcons.Add, null) }, onClick = { onAction(BoardAction.CREATE) })
+        BasicComponent(modifier = menuItem, title = "重命名当前面板", startAction = { Icon(MiuixIcons.Edit, null) }, onClick = { onAction(BoardAction.RENAME) })
         BasicComponent(
+            modifier = menuItem,
             title = "删除当前面板",
             startAction = { Icon(MiuixIcons.Delete, null, tint = MiuixTheme.colorScheme.error) },
             onClick = { onAction(BoardAction.DELETE) },

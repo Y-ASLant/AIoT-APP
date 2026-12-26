@@ -29,6 +29,7 @@ import compose.iot.ui.components.ActionDialog
 import compose.iot.ui.components.LinkButton
 import compose.iot.ui.design.AppSwitchPreference
 import compose.iot.ui.design.AppTabs
+import compose.iot.ui.design.clipRowFeedback
 import compose.iot.ui.theme.LocalAppearance
 import compose.iot.ui.theme.LocalAppearanceChange
 import compose.iot.ui.theme.LocalEffectsSupported
@@ -201,12 +202,12 @@ private fun PageScaleSetting(
     val move: (Float) -> Unit = { preview = (it.coerceIn(scaleRange) / SCALE_STEP).roundToInt() * SCALE_STEP }
     ArrowPreference(
         title = SCALE_TITLE,
+        modifier = Modifier.clipRowFeedback(),
         insideMargin = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
         endActions = {
             Text("$preview%", color = MiuixTheme.colorScheme.primary, style = MiuixTheme.textStyles.body1)
         },
         onClick = { editing = true },
-        holdDownState = editing,
         bottomAction = {
             Slider(
                 value = preview.toFloat(),

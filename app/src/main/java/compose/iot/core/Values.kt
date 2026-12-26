@@ -36,9 +36,24 @@ fun validFilter(filter: String): Boolean {
 
 fun validateSource(source: Source): String? {
     if (source.id.isBlank() || source.id.startsWith('@') || source.name.isBlank()) return "请填写数据源名称"
+    validateEndpoint(source.protocol, source.url)?.let { return it }
+    if (source.protocol == Protocol.MQTT) {
+        if (!validMqttString(source.clientId)) return "请填写客户端 ID"
+        if (source.qos !in 0..2) return "QoS 范围为 0–2"
+        if (source.willTopic.isNotEmpty() && !validTopic(source.willTopic)) return "遗嘱主题无效"
+    } else if (source.pollSeconds !in 1..86400) {
+        return "轮询间隔范围为 1–86400 秒"
+    }
+    return null
+}
+
+internal fun validateEndpoint(
+    protocol: Protocol,
+    address: String,
+): String? {
     val uri =
         try {
-            URI(source.url)
+            URI(address)
         } catch (_: java.net.URISyntaxException) {
             return "服务器地址格式错误"
         }
@@ -46,16 +61,12 @@ fun validateSource(source: Source): String? {
         return "地址需包含主机，不能包含凭据、查询参数或片段"
     }
     if (uri.port != -1 && uri.port !in 1..65535) return "端口范围为 1–65535"
-    if (source.protocol == Protocol.MQTT) {
+    if (protocol == Protocol.MQTT) {
         if (uri.scheme !in listOf("tcp", "ssl") || uri.port == -1 || !uri.path.isNullOrEmpty()) {
             return "请填写 tcp://主机:端口 或 ssl://主机:端口"
         }
-        if (!validMqttString(source.clientId)) return "请填写客户端 ID"
-        if (source.qos !in 0..2) return "QoS 范围为 0–2"
-        if (source.willTopic.isNotEmpty() && !validTopic(source.willTopic)) return "遗嘱主题无效"
-    } else {
-        if (uri.scheme !in listOf("http", "https")) return "请使用 http:// 或 https://"
-        if (source.pollSeconds !in 1..86400) return "轮询间隔范围为 1–86400 秒"
+    } else if (uri.scheme !in listOf("http", "https")) {
+        return "请使用 http:// 或 https://"
     }
     return null
 }

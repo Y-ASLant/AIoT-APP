@@ -18,6 +18,7 @@ import compose.iot.core.*
 import compose.iot.ui.components.LinkButton
 import compose.iot.ui.design.AppCard
 import compose.iot.ui.design.AppTextButton
+import compose.iot.ui.design.clipRowFeedback
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.*
@@ -363,9 +364,10 @@ internal fun SampleForm(
                             Modifier
                                 .fillMaxWidth()
                                 .heightIn(min = 48.dp)
+                                .clipRowFeedback()
                                 .toggleable(checked, enabled = !knownField, role = Role.Checkbox) {
                                     if (it) selected[point.id] = true else selected.remove(point.id)
-                                }.padding(vertical = 8.dp),
+                                }.padding(8.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
