@@ -63,11 +63,11 @@ fun ToolsPage(
     val padding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = bottomSpace + 16.dp)
     if (sources.isEmpty()) {
         LazyColumn(Modifier.fillMaxSize(), contentPadding = padding, verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            item(key = "video") { VideoEntry(onVideo) }
-            item(key = "connection-tools") { SectionHeading("通信调试") }
-            item(key = "connect") {
+            item(key = "tools") {
                 AppCard(Modifier.fillMaxWidth()) {
-                    AppEntry("接入数据源", "连接后可监视消息、排查故障", MiuixIcons.Link, onDevices)
+                    AppEntry("视频流", MiuixIcons.ScreenMirroring, onClick = onVideo)
+                    HorizontalDivider(Modifier.padding(start = 64.dp, end = 16.dp))
+                    AppEntry("接入数据源", MiuixIcons.Link, onClick = onDevices)
                 }
             }
         }
@@ -195,11 +195,8 @@ fun ToolsPage(
                                         },
                                         onClick = { filtersOpen = !filtersOpen },
                                     )
-                                } else {
-                                    DeviceHint("仅统计收到的消息")
                                 }
                             }
-                            if (paused != null) DeviceHint("已暂停显示，仍在采集")
                             if (tool == Tool.MONITOR) {
                                 subscribed?.let { DeviceHint("额外订阅请求：$it") }
                                 SearchField("搜索 Topic 或内容", search) { search = it }
@@ -321,7 +318,7 @@ fun ToolsPage(
 @Composable
 private fun VideoEntry(onVideo: () -> Unit) {
     AppCard(Modifier.fillMaxWidth()) {
-        AppEntry("视频流", "通过 WebSocket 独立连接", MiuixIcons.ScreenMirroring, onVideo)
+        AppEntry("视频流", MiuixIcons.ScreenMirroring, onClick = onVideo)
     }
 }
 
@@ -455,7 +452,6 @@ private fun MonitorSubscription(
         cancelText = "返回",
         onConfirm = { subscribe(draft) },
     ) {
-        DeviceHint("仅在工具页有效，不影响原有订阅。")
         TopicFilter("Topic（支持 +、#）", draft, change, valid)
         if (active != null) {
             DeviceHint("当前请求：$active")

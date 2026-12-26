@@ -6,7 +6,6 @@ import android.content.pm.PackageManager
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -20,16 +19,14 @@ import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.navigation.NavController
 import compose.iot.AiotApp
 import compose.iot.AppState
+import compose.iot.BuildConfig
 import compose.iot.core.alerts.alertsAllowed
 import compose.iot.mqtt.MqttForegroundService
-import compose.iot.ui.design.AppArrowPreference
 import compose.iot.ui.design.AppCard
 import compose.iot.ui.design.AppEntry
 import compose.iot.ui.design.AppSwitchPreference
-import compose.iot.ui.design.EntryIcon
 import compose.iot.ui.design.SectionHeading
 import compose.iot.ui.theme.LocalAppearance
-import compose.iot.ui.theme.ThemeMode
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.extended.Alarm
 import top.yukonga.miuix.kmp.icon.extended.Info
@@ -60,25 +57,18 @@ fun SettingsPage(
                 .padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = bottomSpace + 16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        AppearanceEntry { navController.navigate("appearance") }
-        SettingsSection("告警与数据") {
-            AppEntry(
-                title = "告警规则",
-                description = if (alertsAllowed) "阈值、低电量与离线提醒" else "通知已关闭，可在此管理规则与权限",
-                icon = MiuixIcons.Alarm,
-                onClick = { navController.navigate("alerts") },
-            )
-            AppEntry(
-                title = "备份与分享",
-                description = "导入配置、分享面板与扫码",
-                icon = MiuixIcons.Share,
-                onClick = { navController.navigate("transfer") },
-            )
+        AppCard(Modifier.fillMaxWidth()) {
+            AppEntry("主题设置", MiuixIcons.Theme, modeLabels[LocalAppearance.current.mode.ordinal]) {
+                navController.navigate("appearance")
+            }
+            AppEntry("告警规则", MiuixIcons.Alarm, if (alertsAllowed) null else "通知已关闭") {
+                navController.navigate("alerts")
+            }
+            AppEntry("备份与分享", MiuixIcons.Share) { navController.navigate("transfer") }
         }
-        SettingsSection("运行与显示") {
+        AppCard(Modifier.fillMaxWidth()) {
             AppSwitchPreference(
                 title = "后台监控",
-                summary = "通过前台服务和常驻通知保持监控，系统省电策略仍可能中断连接。",
                 checked = AppState.appKeepAlive.value,
                 onCheckedChange = { enabled ->
                     AppState.appKeepAlive.value = enabled
@@ -97,7 +87,6 @@ fun SettingsPage(
             )
             AppSwitchPreference(
                 title = "保持屏幕常亮",
-                summary = "仅在应用位于前台时生效",
                 checked = AppState.keepScreenOn.value,
                 onCheckedChange = { enabled ->
                     AppState.keepScreenOn.value = enabled
@@ -106,31 +95,8 @@ fun SettingsPage(
             )
         }
         AppCard(Modifier.fillMaxWidth()) {
-            AppArrowPreference(
-                title = "关于与更新",
-                startAction = { EntryIcon(MiuixIcons.Info) },
-                onClick = { navController.navigate("about") },
-            )
+            AppEntry("关于与更新", MiuixIcons.Info, "v${BuildConfig.VERSION_NAME}") { navController.navigate("about") }
         }
-    }
-}
-
-@Composable
-private fun AppearanceEntry(onClick: () -> Unit) {
-    val appearance = LocalAppearance.current
-    val mode =
-        when (appearance.mode) {
-            ThemeMode.SYSTEM -> if (isSystemInDarkTheme()) "跟随系统（深色）" else "跟随系统（浅色）"
-            else -> modeLabels[appearance.mode.ordinal]
-        }
-    val accent = if (appearance.monet) accentName(appearance.hue) else "默认青绿"
-    AppCard(Modifier.fillMaxWidth()) {
-        AppEntry(
-            title = "主题设置",
-            description = "$mode · $accent",
-            icon = MiuixIcons.Theme,
-            onClick = onClick,
-        )
     }
 }
 

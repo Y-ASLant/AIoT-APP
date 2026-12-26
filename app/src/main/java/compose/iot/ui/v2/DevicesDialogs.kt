@@ -27,7 +27,7 @@ import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.extended.ChevronForward
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
-internal const val cleartextWarning = "明文连接可能泄露凭据和设备数据，也可能被篡改。建议使用 TLS 或 HTTPS。"
+internal const val cleartextWarning = "明文连接可能泄露凭据或被篡改。建议使用 TLS 或 HTTPS。"
 internal val Source.isCleartext: Boolean
     get() = url.startsWith("tcp://", ignoreCase = true) || url.startsWith("http://", ignoreCase = true)
 
@@ -126,7 +126,6 @@ internal fun DeviceOptions(
 @Composable
 internal fun DeviceToggle(
     title: String,
-    summary: String,
     checked: Boolean,
     change: (Boolean) -> Unit,
 ) {
@@ -134,7 +133,6 @@ internal fun DeviceToggle(
         checked = checked,
         onCheckedChange = change,
         title = title,
-        summary = summary,
         insideMargin = PaddingValues(vertical = 6.dp),
     )
 }
@@ -230,7 +228,7 @@ internal fun ServerForm(
 
     fun save() {
         hub.saveSource(source, Credentials(if (mqtt) username else "", password.text.toString()))
-        hub.notify(if (source.enabled) "已更新数据源，请查看连接状态" else "数据源已保存，自动连接已关闭")
+        hub.notify(if (source.enabled) "数据源已保存" else "已保存，未连接")
         close()
     }
     if (confirm && warning != null) {
@@ -254,22 +252,14 @@ internal fun ServerForm(
                 singleLine = true,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, autoCorrectEnabled = false),
             )
-            DeviceHint(
-                if (mqtt) {
-                    "例如 ssl://broker.example.org:8883，或 tcp://主机:端口"
-                } else {
-                    "例如 https://ha.example.org 或 http://主机:8123，不含 /api"
-                },
-            )
             if (source.isCleartext) DeviceHint(cleartextWarning, error = true)
         }
         FormSection(if (mqtt) "身份验证（可选）" else "身份验证") {
             if (mqtt) AppTextField(username, { username = it }, label = "用户名", singleLine = true)
             CredentialField(password, if (mqtt) "密码" else "长期访问令牌")
-            DeviceHint("凭据仅保存在本机，不随配置导出。")
         }
         FormSection("连接选项") {
-            DeviceToggle("自动连接", "保存后连接，断开时自动重试。", draft.enabled) { draft = draft.copy(enabled = it) }
+            DeviceToggle("自动连接", draft.enabled) { draft = draft.copy(enabled = it) }
             if (!mqtt) {
                 DeviceField("轮询间隔（秒，1–86400）", interval, { interval = it }, KeyboardType.Number)
             }
@@ -287,9 +277,8 @@ internal fun ServerForm(
                     DeviceField("客户端 ID", draft.clientId, { draft = draft.copy(clientId = it) })
                     val levels = remember { listOf("0 · 最多一次", "1 · 至少一次", "2 · 恰好一次") }
                     DeviceChoice("QoS", levels.getOrNull(draft.qos) ?: draft.qos.toString(), levels) { draft = draft.copy(qos = it) }
-                    DeviceToggle("保留消息（Retain）", "服务器会向新订阅者重发最后一条保留消息，请谨慎用于指令。", draft.retain) {
-                        draft = draft.copy(retain = it)
-                    }
+                    DeviceToggle("保留消息（Retain）", draft.retain) { draft = draft.copy(retain = it) }
+                    if (draft.retain) DeviceHint("新订阅者会收到最后一条指令。", error = true)
                     DeviceField("遗嘱主题（可选）", draft.willTopic, { draft = draft.copy(willTopic = it) })
                     DeviceField("异常断开时发布的遗嘱消息", draft.willPayload, { draft = draft.copy(willPayload = it) }, multiline = true)
                 }
@@ -330,7 +319,7 @@ internal fun DeviceForm(
             hub.edit { old ->
                 old.copy(devices = if (editing) old.devices.map { if (it.id == device.id) device else it } else old.devices + device)
             }
-            hub.notify(if (editing) "设备已更新" else "已添加设备，可继续添加数据点")
+            hub.notify(if (editing) "设备已更新" else "设备已添加")
             close()
         },
     ) {
@@ -346,7 +335,7 @@ internal fun DeviceForm(
             GroupField(draft.group, { draft = draft.copy(group = it) }, groups)
         }
         FormSection {
-            DeviceToggle("启用设备", "停用后暂停该设备下的所有数据点。", draft.enabled) { draft = draft.copy(enabled = it) }
+            DeviceToggle("启用设备", draft.enabled) { draft = draft.copy(enabled = it) }
         }
         if (editing) {
             DeleteDeviceItem("设备", initial.name, "及其数据点、历史、关联控件和告警") {

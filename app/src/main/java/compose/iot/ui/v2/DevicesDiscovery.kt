@@ -99,13 +99,12 @@ internal fun EntityBrowser(
                         target = devices.getOrNull(it - 1)
                     }
                     TargetBoard(workspace.boards, boardId) { boardId = it }
-                    DeviceHint("点「添加」立即导入，实体状态以本次查询为准。")
                 }
             }
             item { DeviceSearch(query, { query = it }, "搜索实体名称或 ID") }
             if (added.isNotEmpty()) {
                 item {
-                    DeviceToggle("只看未添加的实体", "已添加的实体不会重复导入。", showNewOnly) { showNewOnly = it }
+                    DeviceToggle("仅未添加", showNewOnly) { showNewOnly = it }
                 }
             }
             item {
@@ -322,7 +321,7 @@ internal fun SampleForm(
                             text = "最近收到",
                             onClick = {
                                 val log = hub.logs.value.firstOrNull { it.sourceId == device.sourceId && it.topic == topic && it.kind == "收到" }
-                                if (log == null) message = "没有这条主题的消息，请先在工具页监视或手动粘贴。" else sample = log.text
+                                if (log == null) message = "该主题暂无消息" else sample = log.text
                             },
                             enabled = validTopic(topic),
                         )
@@ -340,7 +339,7 @@ internal fun SampleForm(
                         if (available == 0) {
                             DeviceHint("样本中的字段均已添加。")
                         } else {
-                            DeviceHint("可添加 $available 个只读数据点。之后可编辑单位、换算或控制设置。")
+                            DeviceHint("可添加 $available 个只读数据点")
                             val allSelected = selected.size == available
                             LinkButton(if (allSelected) "取消全选" else "全选未添加字段", {
                                 if (allSelected) {

@@ -12,6 +12,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import top.yukonga.miuix.kmp.basic.*
 import top.yukonga.miuix.kmp.preference.ArrowPreference
@@ -21,7 +22,7 @@ import top.yukonga.miuix.kmp.preference.SwitchPreference
 import top.yukonga.miuix.kmp.squircle.squircleSurface
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
-private val rowInset = PaddingValues(horizontal = 16.dp, vertical = 14.dp)
+private val rowInset = PaddingValues(horizontal = 16.dp, vertical = 12.dp)
 
 @Composable
 internal fun StatusDot(
@@ -38,21 +39,39 @@ internal fun EntryIcon(
 ) {
     val colors = MiuixTheme.colorScheme
     Box(
-        modifier = modifier.size(40.dp).squircleSurface(colors.tertiaryContainer, actionRadius),
+        modifier = modifier.size(36.dp).squircleSurface(colors.tertiaryContainer, 10.dp),
         contentAlignment = Alignment.Center,
     ) {
-        Icon(icon, null, Modifier.size(22.dp), tint = colors.onTertiaryContainer)
+        Icon(icon, null, Modifier.size(20.dp), tint = colors.onTertiaryContainer)
     }
 }
 
 @Composable
 internal fun AppEntry(
     title: String,
-    description: String,
     icon: ImageVector,
+    value: String? = null,
+    enabled: Boolean = true,
     onClick: () -> Unit,
 ) {
-    AppArrowPreference(title, description, startAction = { EntryIcon(icon, Modifier.padding(end = 4.dp)) }, onClick = onClick)
+    AppArrowPreference(
+        title = title,
+        startAction = { EntryIcon(icon, Modifier.padding(end = 4.dp)) },
+        endActions = {
+            if (value != null) {
+                Text(
+                    value,
+                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    style = MiuixTheme.textStyles.body2,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(end = 6.dp),
+                )
+            }
+        },
+        enabled = enabled,
+        onClick = onClick,
+    )
 }
 
 @Composable
@@ -133,7 +152,7 @@ internal fun AppSwitchPreference(
         enabled = enabled,
         insideMargin = insideMargin,
         modifier =
-            modifier.clearAndSetSemantics {
+            modifier.heightIn(min = 48.dp).clearAndSetSemantics {
                 role = Role.Switch
                 toggleableState = ToggleableState(checked)
                 text = AnnotatedString(if (summary.isNullOrBlank()) title else "$title，$summary")
@@ -154,6 +173,7 @@ internal fun AppArrowPreference(
     title: String,
     summary: String? = null,
     startAction: (@Composable () -> Unit)? = null,
+    endActions: @Composable RowScope.() -> Unit = {},
     insideMargin: PaddingValues = rowInset,
     onClick: () -> Unit,
     enabled: Boolean = true,
@@ -162,6 +182,7 @@ internal fun AppArrowPreference(
         title = title,
         summary = summary,
         startAction = startAction,
+        endActions = endActions,
         insideMargin = insideMargin,
         enabled = enabled,
         onClick = onClick,

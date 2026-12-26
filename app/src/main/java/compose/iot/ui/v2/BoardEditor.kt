@@ -92,7 +92,7 @@ internal fun TileEditor(
         when {
             control == Control.VIDEO -> null
             point == null -> "请先添加并选择数据点。"
-            control.actuator && !point.writable -> "此数据点只读，请改用可写点或在设备页开启控制。"
+            control.actuator && !point.writable -> "请选择可写数据点"
             control == Control.SELECT && point.options.isEmpty() -> "请先在设备页为此数据点设置选项。"
             supported == null -> "数据源不可用，请重新选择数据点。"
             control !in supported -> "该数据点不支持此控件，请更换控件或数据点。"
@@ -142,14 +142,14 @@ internal fun TileEditor(
                 selectedTabIndex = style.ordinal,
                 onTabSelected = { style = Style.entries[it] },
             )
-            Text("宽度 · 窄屏自动单列", style = MiuixTheme.textStyles.subtitle)
+            Text("宽度", style = MiuixTheme.textStyles.subtitle)
             AppTabs(tabs = listOf("1 列", "2 列"), selectedTabIndex = width - 1, onTabSelected = { width = it + 1 })
         }
         if (existing != null) {
             var deleting by rememberSaveable { mutableStateOf(false) }
             LinkButton("删除控件", onClick = { deleting = true }, modifier = Modifier.fillMaxWidth(), destructive = true)
             if (deleting) {
-                ConfirmRemoval("删除这个控件？", "仅从当前面板移除，不会删除数据点、历史、告警或其他面板中的控件。", { deleting = false }) {
+                ConfirmRemoval("删除控件？", "仅从当前面板移除，数据点和历史不受影响。", { deleting = false }) {
                     deleting = false
                     updateTiles { tiles -> tiles.filterNot { it.id == existing.id } }
                 }
@@ -211,15 +211,11 @@ private fun ControlHint(
 ) {
     val hint =
         when (control) {
-            Control.VIDEO -> "使用「工具 → 视频流」中的本机配置。"
-            Control.JOYSTICK -> "发送 x,y（右、上为正，范围 −100 至 100）。松手发送 0,0。"
-            Control.DIRECTION -> "发送 up、down、left 或 right。松手发送 stop。"
-            Control.RGB -> "发送十六进制颜色 #RRGGBB。"
-            Control.SLIDER, Control.GAUGE, Control.BATTERY, Control.PROGRESS -> point?.let { "量程 ${it.min} – ${it.max} ${it.unit} · 在设备页修改" }
+            Control.SLIDER, Control.GAUGE, Control.BATTERY, Control.PROGRESS -> point?.let { "量程 ${it.min} – ${it.max} ${it.unit}" }
             else -> null
         }
     if (hint != null) Text(hint, style = MiuixTheme.textStyles.body2, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
     if (control == Control.JOYSTICK || control == Control.DIRECTION) {
-        Text("断网时停止命令可能无法到达，请在设备端设置安全超时。", color = MiuixTheme.colorScheme.error, style = MiuixTheme.textStyles.body2)
+        Text("断网可能无法停止，请配置设备安全超时。", color = MiuixTheme.colorScheme.error, style = MiuixTheme.textStyles.body2)
     }
 }

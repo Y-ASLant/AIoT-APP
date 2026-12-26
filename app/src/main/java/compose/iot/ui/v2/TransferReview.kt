@@ -74,7 +74,7 @@ internal fun TransferReview(
                         }
                         if (file.sources.isNotEmpty()) {
                             item {
-                                DeviceHint("为每个来源选择本机同协议的数据源，或新建停用源。请核实服务器地址，手动补全 HA 路径；凭据在导入后填写。")
+                                DeviceHint("请核对服务器地址，导入后补填凭据。")
                             }
                         }
                         items(file.sources, key = { "source:${it.id}" }) { source ->
@@ -171,16 +171,16 @@ private fun ColumnScope.PreviewDetails(
             Text("新增 $newSources 个停用源、${file.devices.size} 台设备、${file.points.size} 个数据点、${file.boards.size} 个面板和 ${file.rules.size} 条告警。")
         }
         item {
-            DeviceHint("不覆盖已有连接、设备或历史。新增项目均使用新标识；新建源使用新客户端 ID，不恢复遗嘱。绑定已有源时，新增设备及其告警默认停用。不会自动连接或发送指令。")
+            DeviceHint("保留现有配置。新增连接默认停用，不自动发送指令。")
         }
         if (plan.replaceEmptyHome) item { DeviceHint("用导入的面板替换空白首页。") }
         if (plan.restorePolicy) item { DeviceHint("恢复历史保留策略：${plan.after.historyDays} 天、每点 ${plan.after.historyLimit} 条。") }
         if (containsVideo) {
-            item { DeviceHint("视频控件仅使用本机的视频流设置。") }
+            item { DeviceHint("视频沿用本机配置") }
         }
         if (writable.isNotEmpty()) {
             item {
-                DeviceHint("含 ${writable.size} 个可写数据点。请仅导入可信配置，启用前核对控制目标和指令。", error = true)
+                DeviceHint("${writable.size} 个可写数据点，启用前请核对控制目标和指令。", error = true)
                 LinkButton(if (showWrites) "收起控制目标" else "查看控制目标", onClick = { showWrites = !showWrites })
             }
             if (showWrites) {

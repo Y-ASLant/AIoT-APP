@@ -150,12 +150,12 @@ fun BoardsPage(
         BoardAction.ADD -> {
             AppSheet(title = "添加到${board.name}", onDismissRequest = dismiss, insideMargin = DpSize(16.dp, 0.dp)) {
                 Column(Modifier.navigationBarsPadding().verticalScroll(rememberScrollState()).padding(bottom = 12.dp)) {
-                    AppEntry("数据控件", "先在设备页接入数据源并添加数据点", MiuixIcons.SearchDevice) {
+                    AppEntry(if (workspace.sources.isEmpty()) "接入设备" else "管理设备", MiuixIcons.SearchDevice) {
                         dismiss()
                         onDevices()
                     }
-                    AppEntry("视频控件", "使用本机视频流，无需数据点", MiuixIcons.ScreenMirroring) { editTile(null) }
-                    AppEntry("新建面板", "为其他场景创建空白面板", MiuixIcons.Layers) { action = BoardAction.CREATE }
+                    AppEntry("视频控件", MiuixIcons.ScreenMirroring) { editTile(null) }
+                    AppEntry("新建面板", MiuixIcons.Layers) { action = BoardAction.CREATE }
                 }
             }
         }
@@ -189,7 +189,7 @@ fun BoardsPage(
             val last = workspace.boards.size == 1
             ConfirmRemoval(
                 title = "删除面板“${board.name}”？",
-                message = "将移除面板及其中的 ${board.tiles.size} 个控件，保留数据点、历史与告警。" + if (last) "将新建空白首页。" else "",
+                message = "同时移除 ${board.tiles.size} 个控件，保留数据点、历史和告警。" + if (last) "将新建空白首页。" else "",
                 onDismiss = dismiss,
             ) {
                 hub.edit { old -> old.copy(boards = old.boards.filterNot { it.id == board.id }.ifEmpty { listOf(Board(name = "首页")) }) }

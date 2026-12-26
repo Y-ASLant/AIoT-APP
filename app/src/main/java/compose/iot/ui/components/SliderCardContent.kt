@@ -140,19 +140,12 @@ fun SliderCardContent(
         SwitchCardContent(
             isOn = continuousMode,
             isLoading = draft != null,
-            label = "实时发送",
+            label = "全局实时发送",
             onToggle = onToggleContinuousMode,
         )
-        val target = draft
-        Text(
-            when {
-                target != null -> "目标 $target ${point.unit}"
-                continuousMode -> "所有滑块实时发送"
-                else -> "所有滑块松手发送"
-            },
-            style = caption,
-            color = if (target == null) summary else MiuixTheme.colorScheme.primary,
-        )
+        draft?.let { target ->
+            Text("目标 $target ${point.unit}", style = caption, color = MiuixTheme.colorScheme.primary)
+        }
     }
 }
 

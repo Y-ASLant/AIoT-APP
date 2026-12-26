@@ -50,7 +50,6 @@ internal fun AppearancePage() {
     val appearance by rememberUpdatedState(LocalAppearance.current)
     val change = LocalAppearanceChange.current
     val supported = LocalEffectsSupported.current
-    val unavailable = if (Build.VERSION.SDK_INT < 33) "需要 Android 13 或更高版本" else "设备不支持运行时着色器"
     Column(
         Modifier
             .fillMaxSize()
@@ -63,29 +62,34 @@ internal fun AppearancePage() {
             DockPreview()
             AppSwitchPreference(
                 title = "悬浮底栏",
-                summary = "左右滑动底栏，松手切换页面",
                 checked = appearance.floating,
                 onCheckedChange = { change(appearance.copy(floating = it)) },
             )
             AppSwitchPreference(
                 title = "背景模糊",
-                summary = if (supported) "实时模糊底栏后方的内容" else unavailable,
                 checked = appearance.blur,
                 enabled = supported,
                 onCheckedChange = { change(appearance.copy(blur = it)) },
             )
             AppSwitchPreference(
                 title = "液态玻璃",
-                summary = if (supported) "增加折射与高光，同时开启悬浮和模糊" else unavailable,
                 checked = appearance.glass,
                 enabled = supported,
                 onCheckedChange = { change(appearance.copy(glass = it)) },
             )
+            if (!supported) {
+                Text(
+                    if (Build.VERSION.SDK_INT < 33) "模糊与玻璃效果需要 Android 13+" else "此设备不支持模糊与玻璃效果",
+                    Modifier.padding(horizontal = 16.dp).padding(bottom = 12.dp),
+                    style = MiuixTheme.textStyles.footnote1,
+                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                )
+            }
         }
         SettingsSection("手势与显示") {
             AppSwitchPreference(
                 title = "预测性返回手势",
-                summary = "Android 14 及以上可在滑动返回时预览上一页",
+                summary = if (Build.VERSION.SDK_INT < 34) "手势预览需要 Android 14+" else null,
                 checked = appearance.predictiveBack,
                 onCheckedChange = { change(appearance.copy(predictiveBack = it)) },
             )
@@ -114,13 +118,8 @@ private fun ThemeSettings() {
         )
     }
     AppSwitchPreference(
-        title = "动态配色（Monet）",
-        summary =
-            when {
-                !available -> "需要 Android 12 或更高版本"
-                appearance.monet -> null
-                else -> "使用系统取色或自选强调色"
-            },
+        title = "动态配色",
+        summary = if (available) null else "需要 Android 12+",
         checked = appearance.monet,
         enabled = available,
         onCheckedChange = { change(appearance.copy(monet = it)) },
@@ -202,7 +201,6 @@ private fun PageScaleSetting(
     val move: (Float) -> Unit = { preview = (it.coerceIn(scaleRange) / SCALE_STEP).roundToInt() * SCALE_STEP }
     ArrowPreference(
         title = SCALE_TITLE,
-        summary = "点按微调或重置比例",
         insideMargin = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
         endActions = {
             Text("$preview%", color = MiuixTheme.colorScheme.primary, style = MiuixTheme.textStyles.body1)

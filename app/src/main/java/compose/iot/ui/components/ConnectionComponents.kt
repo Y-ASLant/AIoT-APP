@@ -22,7 +22,6 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavController
 import compose.iot.ui.design.AppCard
-import compose.iot.ui.design.AppSwitchPreference
 import compose.iot.ui.design.AppTopBar
 import compose.iot.ui.design.actionRadius
 import top.yukonga.miuix.kmp.basic.*
@@ -95,38 +94,16 @@ internal fun CredentialField(
 }
 
 @Composable
-internal fun ConnectionSwitchCard(
-    title: String,
-    description: String,
-    checked: Boolean,
-    enabled: Boolean = true,
-    onCheckedChange: (Boolean) -> Unit,
-) {
-    AppCard(modifier = Modifier.fillMaxWidth()) {
-        AppSwitchPreference(
-            checked = checked,
-            onCheckedChange = onCheckedChange,
-            title = title,
-            summary = description,
-            enabled = enabled,
-            insideMargin = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
-        )
-    }
-}
-
-@Composable
 internal fun ConnectionStatusCard(
     connected: Boolean,
     icon: ImageVector,
     title: String,
-    description: String,
     modifier: Modifier = Modifier,
 ) {
     val colors = MiuixTheme.colorScheme
     AppCard(modifier = modifier.fillMaxWidth()) {
         BasicComponent(
             title = title,
-            summary = description.ifEmpty { null },
             startAction = {
                 Icon(icon, null, Modifier.padding(end = 12.dp), tint = if (connected) colors.primary else colors.error)
             },

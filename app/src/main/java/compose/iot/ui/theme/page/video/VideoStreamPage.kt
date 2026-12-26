@@ -203,7 +203,6 @@ fun VideoStreamPage(navController: NavController) {
                             connected = success,
                             icon = if (success) MiuixIcons.Ok else MiuixIcons.Info,
                             title = if (status is VideoState.Failed) status.message else "连接测试通过",
-                            description = "",
                             modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
                         )
                     }

@@ -286,11 +286,11 @@ private fun SourcePicker(
     onTransfer: () -> Unit,
 ) {
     AppCard(modifier = Modifier.fillMaxWidth()) {
-        AppEntry("MQTT", "连接服务器，订阅主题或发送指令", MiuixIcons.LinkIcon) { onCreate(Protocol.MQTT) }
-        HorizontalDivider(Modifier.padding(start = 68.dp, end = 16.dp))
-        AppEntry("Home Assistant", "连接实例，发现并导入实体", MiuixIcons.Home) { onCreate(Protocol.HA) }
-        HorizontalDivider(Modifier.padding(start = 68.dp, end = 16.dp))
-        AppEntry("导入配置", "扫描二维码或选择配置文件", MiuixIcons.Import, onTransfer)
+        AppEntry("MQTT", MiuixIcons.LinkIcon) { onCreate(Protocol.MQTT) }
+        HorizontalDivider(Modifier.padding(start = 64.dp, end = 16.dp))
+        AppEntry("Home Assistant", MiuixIcons.Home) { onCreate(Protocol.HA) }
+        HorizontalDivider(Modifier.padding(start = 64.dp, end = 16.dp))
+        AppEntry("导入配置", MiuixIcons.Import, onClick = onTransfer)
     }
 }
 
@@ -440,7 +440,6 @@ private fun SourceSummary(
                 val reason = logs.firstOrNull { it.sourceId == source.id && it.kind == "诊断" }?.text
                 DeviceHint(reason ?: "请核对地址、网络及凭据，详情见工具页诊断。", error = true)
             }
-            if (ha && !source.enabled) DeviceHint("启用数据源后可发现实体。")
         },
     ) {
         LinkButton("添加设备", { open(DeviceEditor(DeviceEditor.Page.NEW_DEVICE, source.id)) })
@@ -552,7 +551,7 @@ private fun PointSummary(
                 val detail = remember(reading, point.staleSeconds, current) { readingStatus(reading, point, now.value) }
                 DeviceHint(if (status == null) detail else "$status · $detail")
             } else {
-                DeviceHint(status ?: "状态未知 · 尚未收到有效数据")
+                DeviceHint(status ?: "等待上报")
             }
             if (point.writable) {
                 val commands by hub.commands.collectAsStateWithLifecycle()

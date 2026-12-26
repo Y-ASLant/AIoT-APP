@@ -41,6 +41,7 @@ import compose.iot.ui.components.OptionPicker
 import compose.iot.ui.design.AppArrowPreference
 import compose.iot.ui.design.AppButton
 import compose.iot.ui.design.AppCard
+import compose.iot.ui.design.SectionHeading
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -227,8 +228,8 @@ fun TransferPage(hub: Hub) {
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
+        SectionHeading("导出")
         AppCard(Modifier.fillMaxWidth()) {
-            Text("导出配置", Modifier.padding(start = 16.dp, top = 16.dp), style = MiuixTheme.textStyles.title4)
             if (idle) {
                 OptionPicker("导出范围", selection, choices, framed = false) { index ->
                     selectedId = if (index == 0) null else config.boards[index - 1].id
@@ -237,12 +238,7 @@ fun TransferPage(hub: Hub) {
                 BasicComponent(title = "导出范围", summary = selection, enabled = false)
             }
             Column(Modifier.padding(horizontal = 16.dp).padding(bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                if (selectedId == null) {
-                    DeviceHint("全部数据源、设备、数据点、面板、告警与保留策略。地址只保留协议、主机和端口。")
-                } else {
-                    DeviceHint("只包含所选面板、布局和引用的设备与数据点，不含服务器地址或告警。")
-                }
-                DeviceHint("不含登录凭据、遗嘱、视频地址或历史。名称、主题和控制值会保留，请先确认其中没有私密内容。")
+                DeviceHint("不含凭据、遗嘱、视频地址和历史。分享前请检查主题和控制值。")
                 AppButton(
                     onClick = {
                         export { bytes ->
@@ -277,14 +273,10 @@ fun TransferPage(hub: Hub) {
                 enabled = ready,
             )
         }
+        SectionHeading("导入")
         AppCard(Modifier.fillMaxWidth()) {
-            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text("恢复与导入", style = MiuixTheme.textStyles.title4)
-                DeviceHint("选择 AIoT 配置文件（最多 1 MiB）或扫描二维码。先绑定数据源、查看冲突，确认后才会写入。")
-            }
-            HorizontalDivider(Modifier.padding(horizontal = 16.dp))
             AppArrowPreference(
-                title = "选择文件",
+                title = "选择文件（≤ 1 MiB）",
                 onClick = { runAction("无法选择文件") { open.launch(arrayOf("*/*")) } },
                 enabled = idle,
             )
@@ -310,7 +302,7 @@ fun TransferPage(hub: Hub) {
                     .aspectRatio(1f),
                 filterQuality = FilterQuality.None,
             )
-            DeviceHint("在另一台设备使用“扫码导入”。仅向可信的人展示。")
+            DeviceHint("仅向可信的人展示。")
         }
     }
 }

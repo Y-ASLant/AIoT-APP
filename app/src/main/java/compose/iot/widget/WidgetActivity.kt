@@ -149,13 +149,6 @@ class WidgetActivity : ComponentActivity() {
             contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            item {
-                Text(
-                    "选中的数据会显示在桌面上。应用停止运行时可能暂停刷新，请留意更新时间。控制指令需在应用内确认。",
-                    style = MiuixTheme.textStyles.body2,
-                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                )
-            }
             if (searchable) {
                 item {
                     AppTextField(
@@ -257,7 +250,7 @@ private fun ControlPoint(
                 )
                 if (!connected && active) {
                     Text(
-                        "等待服务连接后才能发送。未连接时不会排队或自动发送。",
+                        "未连接，无法发送",
                         style = MiuixTheme.textStyles.body2,
                         color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                     )

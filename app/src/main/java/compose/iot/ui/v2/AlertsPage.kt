@@ -51,7 +51,6 @@ import compose.iot.ui.design.AppButton
 import compose.iot.ui.design.AppCard
 import compose.iot.ui.design.AppSwitchPreference
 import kotlinx.serialization.Serializable
-import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.HorizontalDivider
 import top.yukonga.miuix.kmp.basic.Text
@@ -180,22 +179,26 @@ private fun NotificationAccess() {
             allowed = context.alertsAllowed()
         }
     AppCard(Modifier.fillMaxWidth()) {
-        BasicComponent(
-            title = if (allowed) "告警通知已开启" else "告警通知已关闭",
-            summary = "仅在应用进程运行时监测。系统省电、后台限制或应用被关闭可能延迟或中断通知。离线指超时未收到数据，网络中断也可能触发。停用数据源、设备或数据点会暂停告警。",
-        )
         if (!allowed && Build.VERSION.SDK_INT >= 33 &&
             context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
         ) {
             AppButton(
                 onClick = { request.launch(Manifest.permission.POST_NOTIFICATIONS) },
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 12.dp),
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
                 colors = ButtonDefaults.buttonColorsPrimary(),
             ) { Text("允许通知") }
+            HorizontalDivider(Modifier.padding(horizontal = 16.dp))
         }
-        HorizontalDivider(Modifier.padding(horizontal = 16.dp))
         AppArrowPreference(
             title = "系统通知设置",
+            endActions = {
+                Text(
+                    if (allowed) "已开启" else "已关闭",
+                    modifier = Modifier.padding(end = 6.dp),
+                    style = MiuixTheme.textStyles.body2,
+                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                )
+            },
             onClick = {
                 val manager = context.getSystemService(android.app.NotificationManager::class.java)
                 val intent =
@@ -259,10 +262,25 @@ internal fun RuleEditor(
         close = close,
         error =
             when {
-                point == null -> "请选择要监测的数据点"
-                threshold == null -> "请填写有效的告警阈值"
-                seconds == null -> "请检查冷却时间"
-                else -> null
+                point == null -> {
+                    "请选择要监测的数据点"
+                }
+
+                threshold == null -> {
+                    when (type) {
+                        RuleType.OFFLINE -> "未上报时长应为 1–31536000 秒"
+                        RuleType.BATTERY -> "电量应为 0–100%"
+                        else -> "请填写有效的告警阈值"
+                    }
+                }
+
+                seconds == null -> {
+                    "冷却时间应为 0–31536000 秒"
+                }
+
+                else -> {
+                    null
+                }
             },
         save = {
             if (point != null && threshold != null && seconds != null) {
@@ -313,7 +331,7 @@ internal fun RuleEditor(
                     when (type) {
                         RuleType.OFFLINE -> "未上报时长（秒）"
                         RuleType.BATTERY -> "电量不超过（%）"
-                        else -> "${type.label}阈值"
+                        else -> "${type.label}阈值" + if (point.unit.isBlank()) "" else "（${point.unit}）"
                     },
                 value = limit,
                 change = { limit = it },
@@ -324,18 +342,9 @@ internal fun RuleEditor(
                         else -> KeyboardType.Text // Signed and scientific values must remain enterable.
                     },
             )
-            DeviceHint(
-                when (type) {
-                    RuleType.OFFLINE -> "1 至 31536000 秒，首次无数据从启用起计时"
-                    RuleType.BATTERY -> "0 至 100，以数据点转换后的百分数为准"
-                    else -> (if (point.unit.isBlank()) "" else "单位：${point.unit}。") + "按转换后的数值判断，忽略缓存和过期值"
-                },
-                error = limit.isNotEmpty() && threshold == null,
-            )
         }
         FormSection("通知设置") {
             DeviceField("冷却时间（秒）", cooldown, { cooldown = it }, type = KeyboardType.Number)
-            DeviceHint("0 至 31536000 秒。持续异常只通知一次；恢复后再次异常，冷却结束时仍异常才通知。", error = seconds == null)
             AppSwitchPreference(recovery, { recovery = it }, "恢复时通知", insideMargin = PaddingValues(vertical = 6.dp))
             AppSwitchPreference(enabled, { enabled = it }, "启用规则", insideMargin = PaddingValues(vertical = 6.dp))
         }

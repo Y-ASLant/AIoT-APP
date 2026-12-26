@@ -194,7 +194,7 @@ fun HistoryPage(
             AppCard(Modifier.fillMaxWidth()) {
                 AppArrowPreference(
                     title = "保留设置",
-                    summary = "所有数据点 · ${config.historyDays} 天 · 每点最多 ${config.historyLimit} 条",
+                    summary = "${config.historyDays} 天 · 每点 ${config.historyLimit} 条",
                     startAction = { EntryIcon(MiuixIcons.Settings) },
                     onClick = { retention = true },
                 )
@@ -225,13 +225,13 @@ fun HistoryPage(
                             }
                             LinkButton("清除全部历史", onClick = { clear = true }, destructive = true)
                         }
-                        DeviceHint("仅导出当前范围，CSV 为明文，请妥善保管。")
+                        DeviceHint("当前范围 · 明文 CSV")
                     }
                 }
             }
         }
         if (series != null && hasRecords) {
-            item(key = "details") { SectionHeading("记录明细 · 由新到旧") }
+            item(key = "details") { SectionHeading("记录明细") }
             items(series.samples, contentType = { "reading" }) { sample ->
                 val timestamp =
                     remember(sample.time, formatter) {
@@ -318,7 +318,6 @@ private fun HistorySummary(
                 Statistic("最大值", "${series.maximum}${point.unit}")
                 Statistic("平均值", average + point.unit)
             }
-            DeviceHint("非数值或间隔超过 ${point.staleSeconds} 秒时断线。")
         }
     }
 }
@@ -353,7 +352,7 @@ private fun RetentionDialog(
         confirmEnabled = validDays && validLimit,
         onConfirm = { save(days.toInt(), limit.toInt()) },
     ) {
-        Text("应用到所有数据点。超出任一限制的旧记录将被永久删除。")
+        Text("所有数据点的超限记录将永久删除。")
         AppTextField(
             value = days,
             onValueChange = { days = it },

@@ -80,7 +80,6 @@ internal fun PublishEditor(
             HorizontalDivider(Modifier.padding(horizontal = 16.dp))
             AppSwitchPreference(
                 title = "保留消息（Retain）",
-                summary = "服务器会向后续订阅者发送保留值。",
                 checked = draft.retain,
                 onCheckedChange = { draft.retain = it },
             )
@@ -116,7 +115,6 @@ internal fun PublishEditor(
             when {
                 clearsRetained -> DeviceHint("将清除该主题的保留消息！", error = true)
                 draft.retain -> DeviceHint("将替换该主题的保留消息。", error = true)
-                else -> DeviceHint("不保留消息。")
             }
             Text(draft.payload.ifEmpty { "（空消息）" }, fontFamily = FontFamily.Monospace)
             if (!connected) DeviceHint("请先连接 MQTT 服务。", error = true)
@@ -203,7 +201,6 @@ internal fun MessageDialog(
     }
     val title = if (entry.kind == "诊断") "诊断详情" else "${entry.kind}消息"
     ActionDialog(title = title, onDismiss = close, confirmText = "关闭") {
-        DeviceHint("内容已脱敏，长消息可能被截断。")
         if (entry.topic.isNotEmpty()) {
             SelectionContainer { Text(entry.topic, style = MiuixTheme.textStyles.headline2) }
         }

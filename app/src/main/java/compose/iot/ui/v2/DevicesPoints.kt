@@ -93,9 +93,8 @@ internal fun PointTileForm(
             val boards = remember(workspace.boards) { workspace.boards.map { it.name } }
             DeviceChoice("仪表盘", board.name, boards) { board = workspace.boards[it] }
             val existing = remember(board, point.id) { board.tiles.count { it.pointId == point.id } }
-            if (existing > 0) DeviceHint("此仪表盘已有 $existing 个控件使用该数据点，添加后会保留原控件。")
+            if (existing > 0) DeviceHint("已有 $existing 个控件绑定此数据点")
             ControlPicker(controls, control) { control = it }
-            if (!point.writable) DeviceHint("当前为只读数据点，可在数据点设置中启用控制。")
         }
     }
 }
@@ -138,12 +137,11 @@ private fun NumberFields(
     values: PointNumbers,
     set: (PointNumbers) -> Unit,
 ) {
-    DeviceHint("显示值 = 原值 × 倍率 + 偏移量。精度为 -1 时不指定小数位数。")
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         DeviceField("倍率", values.scale, { set(values.copy(scale = it)) }, KeyboardType.Decimal, modifier = Modifier.weight(1f))
         DeviceField("偏移量", values.offset, { set(values.copy(offset = it)) }, KeyboardType.Decimal, modifier = Modifier.weight(1f))
     }
-    DeviceField("小数位数（-1 至 10）", values.precision, { set(values.copy(precision = it)) }, KeyboardType.Number)
+    DeviceField("小数位数（-1 自动）", values.precision, { set(values.copy(precision = it)) }, KeyboardType.Number)
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         DeviceField("最小值", values.min, { set(values.copy(min = it)) }, KeyboardType.Decimal, modifier = Modifier.weight(1f))
         DeviceField("最大值", values.max, { set(values.copy(max = it)) }, KeyboardType.Decimal, modifier = Modifier.weight(1f))
@@ -179,7 +177,6 @@ private fun CommandFields(
             val updated = point.copy(commandTopic = command.trim())
             update(if (updated.commandDomain == point.commandDomain) updated else updated.withHaDefaults().copy(writable = true))
         })
-        DeviceHint("通过 Home Assistant 服务控制该实体。开关值和点动值需与实体服务匹配。")
     }
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         DeviceField("开启值", point.onValue, { update(point.copy(onValue = it)) }, modifier = Modifier.weight(1f))
@@ -317,8 +314,12 @@ internal fun PointForm(
                 },
                 placeholder = if (ha) "sensor.temperature" else "greenhouse/state",
             )
-            DeviceField("状态字段或 JSONPath", draft.path, { draft = draft.copy(path = it) })
-            DeviceHint(if (ha) "通常为 state；亮度用 $.attributes.brightness（0–255），风扇转速用 $.attributes.percentage（0–100）。" else "留空读取纯文本；填写 temperature 读取字段，或用 $.data[0].temperature 读取嵌套值。")
+            DeviceField(
+                "状态字段或 JSONPath",
+                draft.path,
+                { draft = draft.copy(path = it) },
+                placeholder = if (ha) "state" else "留空读取纯文本",
+            )
             DeviceField("单位（可选）", draft.unit, { draft = draft.copy(unit = it) }, placeholder = "°C")
         }
         FormSection("数据处理") {
@@ -340,8 +341,8 @@ internal fun PointForm(
             }
         }
         FormSection("更新与控制") {
-            DeviceToggle("启用数据点", "停用后暂停更新和控制。", draft.enabled) { draft = draft.copy(enabled = it) }
-            DeviceToggle("允许控制", "开启后可绑定开关、按钮等控件，实际状态以设备回报为准。", draft.writable) {
+            DeviceToggle("启用数据点", draft.enabled) { draft = draft.copy(enabled = it) }
+            DeviceToggle("允许控制", draft.writable) {
                 draft = draft.copy(writable = it)
             }
             if (draft.writable) {
