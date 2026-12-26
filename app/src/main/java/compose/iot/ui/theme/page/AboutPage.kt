@@ -1,27 +1,24 @@
 package compose.iot.ui.theme.page
 
 import android.annotation.SuppressLint
+import android.content.Context
 import android.content.Intent
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
+import androidx.core.content.pm.PackageInfoCompat
 import androidx.core.net.toUri
 import androidx.navigation.NavController
 import compose.iot.R
-import compose.iot.ui.theme.function.standardEnterTransition
-import compose.iot.ui.theme.function.standardExitTransition
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -35,8 +32,6 @@ import kotlin.math.pow
 fun AboutPage(navController: NavController) {
     val context = LocalContext.current
     val scrollState = rememberScrollState()
-    val isVisible by remember { mutableStateOf(true) }
-    var showUpdateDialog by remember { mutableStateOf(false) }
     var updateInfo by remember { mutableStateOf<UpdateInfo?>(null) }
     val coroutineScope = rememberCoroutineScope()
     var isCheckingUpdate by remember { mutableStateOf(false) }
@@ -52,271 +47,111 @@ fun AboutPage(navController: NavController) {
             }
         }
 
-    @Suppress("DEPRECATION")
-    val versionCode =
-        remember {
-            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.P) {
-                packageInfo?.longVersionCode?.toString() ?: "-"
-            } else {
-                packageInfo?.versionCode?.toString() ?: "-"
-            }
-        }
-
-    val currentVersionCode =
-        remember {
-            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.P) {
-                packageInfo?.longVersionCode?.toInt() ?: 0
-            } else {
-                @Suppress("DEPRECATION")
-                packageInfo?.versionCode ?: 0
-            }
-        }
-
+    val versionCode = packageInfo?.let { PackageInfoCompat.getLongVersionCode(it) }
+    val currentVersionCode = versionCode?.toInt() ?: 0
     val currentVersionName = packageInfo?.versionName ?: "0.0.0"
 
-    Box(
-        modifier = Modifier.fillMaxSize(),
-        contentAlignment = Alignment.TopCenter,
-    ) {
-        SnackbarHost(
-            hostState = snackbarHostState,
-            modifier = Modifier.align(Alignment.BottomCenter),
-        )
-        AnimatedVisibility(
-            visible = isVisible,
-            enter = standardEnterTransition(initialOffsetY = -50),
-            exit = standardExitTransition(targetOffsetY = -50),
-        ) {
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.Top,
-                modifier =
-                    Modifier
-                        .padding(top = 40.dp)
-                        .verticalScroll(scrollState),
-            ) {
-                Spacer(modifier = Modifier.height(60.dp))
+    fun checkForUpdate() {
+        if (isCheckingUpdate) return
+        if (!isNetworkAvailable(context)) {
+            updateMessage = "网络连接不可用，请检查网络设置"
+            return
+        }
 
-                // 应用标题
-                Text(
-                    text = "AIOT Compose",
-                    style = MaterialTheme.typography.headlineLarge,
-                    color = MaterialTheme.colorScheme.primary,
-                )
-                Text(
-                    text = "物联网数据监控平台",
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = MaterialTheme.colorScheme.secondary,
-                    modifier = Modifier.padding(top = 4.dp, bottom = 24.dp),
-                )
-
-                // 作者信息卡片
-                Card(
-                    modifier =
-                        Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 20.dp),
-                    shape = MaterialTheme.shapes.small,
-                    colors =
-                        CardDefaults.cardColors(
-                            containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.75f),
-                        ),
-                ) {
-                    Column(
-                        modifier = Modifier.padding(16.dp),
-                    ) {
-                        Text(
-                            text = "App作者",
-                            style = MaterialTheme.typography.titleLarge,
-                            color = MaterialTheme.colorScheme.onPrimaryContainer,
-                        )
-                        Spacer(modifier = Modifier.height(8.dp))
-                        Text(
-                            text = "作者：ASLant\n专业：物联网工程技术\n学校：山东工程职业技术大学",
-                            style = MaterialTheme.typography.bodyLarge,
-                            color = MaterialTheme.colorScheme.onPrimaryContainer,
-                        )
-                    }
+        isCheckingUpdate = true
+        coroutineScope.launch {
+            try {
+                Timber.d("开始检查更新，当前版本: $currentVersionName")
+                val result = checkForUpdates(currentVersionName, currentVersionCode)
+                if (result == null) {
+                    Timber.d("没有发现新版本")
+                    updateMessage = "已是最新版本"
+                } else {
+                    Timber.d("发现新版本: ${result.versionName}")
+                    updateInfo = result
                 }
-
-                Spacer(modifier = Modifier.height(16.dp))
-
-                // 关于软件卡片
-                Card(
-                    modifier =
-                        Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 20.dp),
-                    shape = MaterialTheme.shapes.small,
-                    colors =
-                        CardDefaults.cardColors(
-                            containerColor = MaterialTheme.colorScheme.surfaceContainer,
-                        ),
-                    onClick = {
-                        navController.navigate("changelog") {
-                            launchSingleTop = true
-                        }
-                    },
-                ) {
-                    Column(
-                        modifier = Modifier.padding(16.dp),
-                    ) {
-                        Text(
-                            text = "关于此工具",
-                            style = MaterialTheme.typography.titleLarge,
-                        )
-                        Spacer(modifier = Modifier.height(8.dp))
-                        Text(
-                            text = "• ✨使用 Jetpack Compose + Kotlin 开发\n• 💫UI 采用 Material Design 3 设计语言\n• 🍀支持 MQTT 和 Home Assistant 协议\n• 🔍支持实时数据监控和可视化\n• 🗼提供丰富的Card自定义选项\n• 🛠️支持手动添加传感/执行器设备\n• 🎉点击进入历史版本更新记录",
-                            style = MaterialTheme.typography.bodyLarge,
-                        )
-
-                        Spacer(modifier = Modifier.height(16.dp))
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceEvenly,
-                        ) {
-                            FilledTonalIconButton(
-                                onClick = {
-                                    val intent =
-                                        Intent(
-                                            Intent.ACTION_VIEW,
-                                            "https://aslant.top/Cloud/OneDrive/?login=ASLant".toUri(),
-                                        )
-                                    context.startActivity(intent)
-                                },
-                            ) {
-                                Icon(
-                                    painter = painterResource(id = R.drawable.upload),
-                                    contentDescription = "云盘",
-                                    modifier = Modifier.size(26.dp),
-                                )
-                            }
-                            FilledTonalIconButton(
-                                onClick = {
-                                    val intent = Intent(Intent.ACTION_VIEW, "https://aslant.top".toUri())
-                                    context.startActivity(intent)
-                                },
-                            ) {
-                                Icon(
-                                    painter = painterResource(id = R.drawable.data),
-                                    contentDescription = "主页",
-                                    modifier = Modifier.size(28.dp),
-                                )
-                            }
-                            FilledTonalIconButton(
-                                onClick = {
-                                    val intent = Intent(Intent.ACTION_VIEW, "https://aslant.top/Cloud/".toUri())
-                                    context.startActivity(intent)
-                                },
-                            ) {
-                                Icon(
-                                    painter = painterResource(id = R.drawable.download),
-                                    contentDescription = "下载",
-                                    modifier = Modifier.size(26.dp),
-                                )
-                            }
-                        }
-                    }
-                }
-
-                // 版本信息卡片
-                Spacer(modifier = Modifier.height(24.dp))
-
-                Card(
-                    modifier =
-                        Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 20.dp),
-                    shape = MaterialTheme.shapes.small,
-                    colors =
-                        CardDefaults.cardColors(
-                            containerColor = MaterialTheme.colorScheme.surfaceContainer,
-                        ),
-                ) {
-                    Column(
-                        modifier = Modifier.padding(16.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                    ) {
-                        Text(
-                            text = "AIOT Version $currentVersionName",
-                            style = MaterialTheme.typography.titleMedium,
-                            color = MaterialTheme.colorScheme.onSurface,
-                        )
-                        Spacer(modifier = Modifier.height(4.dp))
-                        Text(
-                            text = "更新日期: $versionCode · © ${java.util.Calendar.getInstance().get(java.util.Calendar.YEAR)} ASLant",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-
-                        Spacer(modifier = Modifier.height(12.dp))
-
-                        FilledTonalButton(
-                            onClick = {
-                                if (!isCheckingUpdate) {
-                                    isCheckingUpdate = true
-                                    if (!isNetworkAvailable(context)) {
-                                        updateMessage = "网络连接不可用，请检查网络设置"
-                                        isCheckingUpdate = false
-                                        return@FilledTonalButton
-                                    }
-
-                                    coroutineScope.launch {
-                                        try {
-                                            Timber.d("开始检查更新，当前版本: $currentVersionName")
-                                            val result = checkForUpdates(currentVersionName, currentVersionCode)
-                                            if (result != null) {
-                                                Timber.d("发现新版本: ${result.versionName}")
-                                                updateInfo = result
-                                                showUpdateDialog = true
-                                            } else {
-                                                Timber.d("没有发现新版本")
-                                                updateMessage = "已是最新版本"
-                                            }
-                                        } catch (e: Exception) {
-                                            Timber.e(e, "检查更新失败")
-                                            updateMessage = "检查更新失败: ${e.message ?: "未知错误"}"
-                                        } finally {
-                                            isCheckingUpdate = false
-                                        }
-                                    }
-                                }
-                            },
-                            enabled = !isCheckingUpdate,
-                            modifier = Modifier.fillMaxWidth(),
-                        ) {
-                            if (isCheckingUpdate) {
-                                CircularProgressIndicator(
-                                    modifier = Modifier.size(18.dp),
-                                    strokeWidth = 2.dp,
-                                    color = MaterialTheme.colorScheme.onSecondaryContainer,
-                                )
-                            } else {
-                                Icon(
-                                    painter = painterResource(id = R.drawable.download),
-                                    contentDescription = "检查更新",
-                                    modifier = Modifier.size(18.dp),
-                                )
-                            }
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text(if (isCheckingUpdate) "正在检查…" else "检查更新")
-                        }
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(32.dp))
+            } catch (e: Exception) {
+                Timber.e(e, "检查更新失败")
+                updateMessage = "检查更新失败: ${e.message ?: "未知错误"}"
+            } finally {
+                isCheckingUpdate = false
             }
         }
     }
 
-    // 更新提示对话框
-    if (showUpdateDialog && updateInfo != null) {
+    Box(modifier = Modifier.fillMaxSize()) {
+        Column(
+            modifier = Modifier.fillMaxSize().verticalScroll(scrollState).padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            Card(modifier = Modifier.fillMaxWidth()) {
+                Column(
+                    modifier = Modifier.fillMaxWidth().padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text("AIOT Compose", style = MaterialTheme.typography.headlineSmall)
+                    Text("物联网数据监控平台", style = MaterialTheme.typography.bodyLarge)
+                    Text(
+                        "版本 $currentVersionName (${versionCode ?: "-"}) · © ${java.util.Calendar.getInstance().get(java.util.Calendar.YEAR)} ASLant",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        FilledTonalButton(
+                            onClick = ::checkForUpdate,
+                            enabled = !isCheckingUpdate,
+                        ) {
+                            if (isCheckingUpdate) {
+                                CircularProgressIndicator(modifier = Modifier.size(ButtonDefaults.IconSize), strokeWidth = 2.dp)
+                                Spacer(Modifier.width(ButtonDefaults.IconSpacing))
+                            }
+                            Text(if (isCheckingUpdate) "正在检查…" else "检查更新")
+                        }
+                        Spacer(Modifier.width(8.dp))
+                        TextButton(onClick = { navController.navigate("changelog") }) {
+                            Text("更新日志")
+                        }
+                    }
+                }
+            }
+
+            Card(modifier = Modifier.fillMaxWidth()) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text("关于此工具", style = MaterialTheme.typography.titleMedium)
+                    Text(
+                        "使用 Kotlin、Jetpack Compose 和 Material 3 开发。支持 MQTT 与 Home Assistant，可自定义传感器和执行器卡片，查看实时数据和历史记录。",
+                        style = MaterialTheme.typography.bodyLarge,
+                    )
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+                        AboutLink(R.drawable.upload, "云盘", "https://aslant.top/Cloud/OneDrive/?login=ASLant")
+                        AboutLink(R.drawable.data, "主页", "https://aslant.top")
+                        AboutLink(R.drawable.download, "下载", "https://aslant.top/Cloud/")
+                    }
+                }
+            }
+
+            Card(modifier = Modifier.fillMaxWidth()) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text("应用作者", style = MaterialTheme.typography.titleMedium)
+                    Text("作者：ASLant\n专业：物联网工程技术\n学校：山东工程职业技术大学", style = MaterialTheme.typography.bodyLarge)
+                }
+            }
+        }
+        SnackbarHost(hostState = snackbarHostState, modifier = Modifier.align(Alignment.BottomCenter))
+    }
+
+    updateInfo?.let { update ->
         AlertDialog(
-            onDismissRequest = { showUpdateDialog = false },
-            shape = MaterialTheme.shapes.extraLarge,
-            containerColor = MaterialTheme.colorScheme.surface,
-            tonalElevation = 6.dp,
+            onDismissRequest = { updateInfo = null },
             icon = {
                 Icon(
                     painter = painterResource(id = R.drawable.download),
@@ -332,7 +167,7 @@ fun AboutPage(navController: NavController) {
                 )
             },
             text = {
-                Column(modifier = Modifier.fillMaxWidth()) {
+                Column(modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
                     // 版本信息行
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -356,7 +191,7 @@ fun AboutPage(navController: NavController) {
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                             Text(
-                                text = "${updateInfo?.versionName ?: ""} (${updateInfo?.versionCode ?: ""})",
+                                text = "${update.versionName} (${update.versionCode})",
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.primary,
                             )
@@ -367,7 +202,7 @@ fun AboutPage(navController: NavController) {
 
                     // 安装包大小
                     Text(
-                        text = "安装包大小: ${updateInfo?.apkSize ?: "未知"}",
+                        text = "安装包大小: ${update.apkSize}",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -391,10 +226,7 @@ fun AboutPage(navController: NavController) {
                                 .fillMaxWidth()
                                 .padding(horizontal = 4.dp),
                     ) {
-                        val lines =
-                            (updateInfo?.description ?: "")
-                                .split("\n")
-                                .filter { it.isNotBlank() }
+                        val lines = remember(update) { update.description.split("\n").filter { it.isNotBlank() } }
 
                         lines.forEachIndexed { index, line ->
                             Row(
@@ -420,19 +252,19 @@ fun AboutPage(navController: NavController) {
                 }
             },
             confirmButton = {
-                Button(
+                TextButton(
                     onClick = {
                         val intent =
                             Intent(Intent.ACTION_VIEW, "https://aslant-api.cn/d/YASLant/apk/release/latest.apk".toUri())
                         context.startActivity(intent)
-                        showUpdateDialog = false
+                        updateInfo = null
                     },
                 ) {
                     Text("立即更新")
                 }
             },
             dismissButton = {
-                TextButton(onClick = { showUpdateDialog = false }) {
+                TextButton(onClick = { updateInfo = null }) {
                     Text("稍后再说")
                 }
             },
@@ -448,18 +280,28 @@ fun AboutPage(navController: NavController) {
     }
 }
 
-// 更新信息数据类
-data class UpdateInfo(
+@Composable
+private fun AboutLink(
+    icon: Int,
+    label: String,
+    url: String,
+) {
+    val context = LocalContext.current
+    TextButton(onClick = { context.startActivity(Intent(Intent.ACTION_VIEW, url.toUri())) }) {
+        Icon(painterResource(icon), contentDescription = null, modifier = Modifier.size(ButtonDefaults.IconSize))
+        Spacer(Modifier.width(ButtonDefaults.IconSpacing))
+        Text(label)
+    }
+}
+
+private data class UpdateInfo(
     val versionName: String,
     val versionCode: Int,
     val description: String,
-    val downloadUrl: String,
-    // APK大小，默认为"未知"
-    val apkSize: String = "未知",
+    val apkSize: String,
 )
 
-// 检查更新函数
-suspend fun checkForUpdates(
+private suspend fun checkForUpdates(
     currentVersion: String,
     currentVersionCode: Int,
 ): UpdateInfo? =
@@ -514,7 +356,7 @@ suspend fun checkForUpdates(
             Timber.d("版本比较结果: $isNewer")
 
             if (isNewer) {
-                UpdateInfo(latestVersion, versionCode, description, downloadUrl, apkSize)
+                UpdateInfo(latestVersion, versionCode, description, apkSize)
             } else {
                 null
             }
@@ -524,8 +366,7 @@ suspend fun checkForUpdates(
         }
     }
 
-// 版本比较函数
-fun isNewerVersion(
+private fun isNewerVersion(
     currentVersion: String,
     latestVersion: String,
 ): Boolean {
@@ -540,12 +381,8 @@ fun isNewerVersion(
     return latest.size > current.size
 }
 
-// 检查网络连接
-fun isNetworkAvailable(context: android.content.Context): Boolean {
-    val connectivityManager =
-        context.getSystemService(
-            android.content.Context.CONNECTIVITY_SERVICE,
-        ) as ConnectivityManager
+private fun isNetworkAvailable(context: Context): Boolean {
+    val connectivityManager = context.getSystemService(ConnectivityManager::class.java) ?: return false
 
     val network = connectivityManager.activeNetwork ?: return false
     val capabilities = connectivityManager.getNetworkCapabilities(network) ?: return false
@@ -554,9 +391,8 @@ fun isNetworkAvailable(context: android.content.Context): Boolean {
         capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
 }
 
-// 格式化文件大小
 @SuppressLint("DefaultLocale")
-fun formatFileSize(size: Long): String {
+private fun formatFileSize(size: Long): String {
     if (size <= 0) return "0B"
     val units = arrayOf("B", "KB", "MB", "GB", "TB")
     val digitGroups = (log10(size.toDouble()) / log10(1024.0)).toInt()

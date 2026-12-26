@@ -30,8 +30,7 @@ abstract class AppDatabase : RoomDatabase() {
                         AppDatabase::class.java,
                         "aiot_app_database",
                     )
-                        // Use fallbackToDestructiveMigration if you want to wipe data on schema change during dev
-                        .fallbackToDestructiveMigration()
+                        .fallbackToDestructiveMigration(dropAllTables = false)
                         .build()
                 instance = dbInstance
                 dbInstance

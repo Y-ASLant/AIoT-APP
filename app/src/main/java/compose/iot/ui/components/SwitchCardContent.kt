@@ -3,12 +3,16 @@ package compose.iot.ui.components
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.unit.dp
 
 /**
  * 开关控制卡片内容
@@ -21,37 +25,31 @@ import androidx.compose.ui.Modifier
 fun SwitchCardContent(
     isOn: Boolean,
     isLoading: Boolean,
+    label: String = if (isOn) "开启" else "关闭",
     onToggle: (Boolean) -> Unit,
 ) {
     Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceEvenly,
+        modifier = Modifier
+            .fillMaxWidth()
+            .toggleable(
+                value = isOn,
+                enabled = !isLoading,
+                role = Role.Switch,
+                onValueChange = onToggle,
+            )
+            .minimumInteractiveComponentSize(),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
-            text = "关闭",
+            text = label,
+            modifier = Modifier.weight(1f),
             style = MaterialTheme.typography.bodyLarge,
-            color =
-                if (!isOn) {
-                    MaterialTheme.colorScheme.primary
-                } else {
-                    MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
-                },
         )
         Switch(
             checked = isOn,
             enabled = !isLoading,
-            onCheckedChange = onToggle,
-        )
-        Text(
-            text = "开启",
-            style = MaterialTheme.typography.bodyLarge,
-            color =
-                if (isOn) {
-                    MaterialTheme.colorScheme.primary
-                } else {
-                    MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
-                },
+            onCheckedChange = null,
         )
     }
 }

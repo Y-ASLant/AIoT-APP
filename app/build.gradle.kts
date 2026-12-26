@@ -1,6 +1,5 @@
 plugins {
     alias(libs.plugins.android.application)
-    alias(libs.plugins.jetbrains.kotlin.android)
     alias(libs.plugins.kotlin.compose)
     alias(libs.plugins.ktlint)
     alias(libs.plugins.ksp)
@@ -27,7 +26,8 @@ android {
         checkReleaseBuilds = false
         abortOnError = false
     }
-    compileSdk = 35
+    compileSdk = 37
+    compileSdkMinor = 2
 
     defaultConfig {
         applicationId = "compose.iot"
@@ -51,15 +51,16 @@ android {
         }
     }
 
-    buildTypes {
-        debug {
-            splits {
-                abi {
-                    isEnable = false
-                }
-            }
+    splits {
+        abi {
+            isEnable = true
+            reset()
+            include("armeabi-v7a", "arm64-v8a")
+            isUniversalApk = true
         }
+    }
 
+    buildTypes {
         release {
             signingConfig = signingConfigs.getByName("release")
             isMinifyEnabled = true
@@ -68,20 +69,9 @@ android {
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro",
             )
-            // 启用R8完全模式优化
-            isDebuggable = false
-            splits {
-                abi {
-                    isEnable = true
-                    reset()
-                    include("armeabi-v7a", "arm64-v8a")
-                    isUniversalApk = false
-                }
-            }
         }
     }
 
-    // Language resource configurations
     androidResources {
         localeFilters += listOf("zh", "en")
     }
@@ -90,57 +80,49 @@ android {
         sourceCompatibility = JavaVersion.VERSION_21
         targetCompatibility = JavaVersion.VERSION_21
     }
-    kotlinOptions {
-        jvmTarget = "21"
-    }
     buildFeatures {
         compose = true
         buildConfig = true
     }
 
-    composeOptions {
-        kotlinCompilerExtensionVersion =
-            libs.versions.compose.compiler.get()
-    }
     packaging {
         resources {
-            excludes += "/META-INF/{AL2.0,LGPL2.1}"
             excludes += "META-INF/**"
             excludes += "kotlin/**"
         }
     }
 }
 
+androidComponents {
+    onVariants { variant ->
+        // 调试使用通用 APK，发布保留 CI 的两个 ARM 安装包。
+        val isDebug = variant.buildType == "debug"
+        variant.outputs.forEach { output ->
+            val isUniversal = output.filters.isEmpty()
+            output.enabled.set(if (isDebug) isUniversal else !isUniversal)
+        }
+    }
+}
+
 dependencies {
-    implementation(libs.androidx.core.ktx)
-    implementation(libs.androidx.lifecycle.runtime.ktx)
-    implementation(libs.androidx.lifecycle.viewmodel.compose)
-    implementation(libs.androidx.lifecycle.runtime.compose)
+    implementation(libs.androidx.core)
+    implementation(libs.androidx.core.splashscreen)
     implementation(libs.androidx.activity.compose)
+    implementation(libs.androidx.lifecycle.runtime.compose)
+    implementation(libs.androidx.lifecycle.viewmodel.compose)
+    implementation(libs.androidx.navigation.compose)
+
     implementation(platform(libs.androidx.compose.bom))
     implementation(libs.androidx.ui)
     implementation(libs.androidx.ui.graphics)
     implementation(libs.androidx.material3)
-
-    implementation(libs.androidx.navigation.compose)
-    implementation(libs.androidx.ui.text.google.fonts)
-    lintChecks(libs.androidx.material3.lint)
     implementation(libs.androidx.material.icons.core)
+    lintChecks(libs.androidx.material3.lint)
 
-    // OkHttp for WebSocket
-    implementation(libs.okhttp)
-
-    implementation(libs.androidx.core.splashscreen)
-
-    // Timber logging
-    implementation(libs.timber)
-
-    // MQTT Client
-    implementation(libs.org.eclipse.paho.client.mqttv3)
-    implementation(libs.org.eclipse.paho.android.service)
-
-    // Room
     implementation(libs.room.runtime)
-    implementation(libs.room.ktx)
     ksp(libs.room.compiler)
+
+    implementation(libs.okhttp)
+    implementation(libs.org.eclipse.paho.client.mqttv3)
+    implementation(libs.timber)
 }

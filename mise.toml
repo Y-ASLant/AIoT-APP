@@ -1,0 +1,61 @@
+min_version = "2026.12.15"
+
+[tools]
+java = "zulu-21.54.201.0"
+android-cli = "1.1.17205650"
+
+[vars]
+platform = "android-37.2"
+build_tools = "36.0.0"
+exe = "{% if os() == 'windows' %}.exe{% endif %}"
+
+[env]
+ANDROID_HOME = "{% if env.ANDROID_HOME %}{{ env.ANDROID_HOME }}{% elif env.ANDROID_SDK_ROOT %}{{ env.ANDROID_SDK_ROOT }}{% else %}{{ xdg_data_home }}/android-sdk{% endif %}"
+ANDROID_SDK_ROOT = "{{ env.ANDROID_HOME }}"
+_.path = ["{{ env.ANDROID_HOME }}/platform-tools", "{{ env.ANDROID_HOME }}/emulator"]
+
+[tasks.setup]
+hide = true
+description = "准备 Android SDK 和 ADB"
+raw = true
+skip_if = """
+{% if env.ANDROID_HOME ~ '/platforms/' ~ vars.platform ~ '/android.jar' is file \
+  and env.ANDROID_HOME ~ '/build-tools/' ~ vars.build_tools ~ '/aapt2' ~ vars.exe is file \
+  and env.ANDROID_HOME ~ '/platform-tools/adb' ~ vars.exe is file %}exit 0{% else %}exit 1{% endif %}"""
+run = [
+    '''{% if os() == 'windows' %}if not exist "%ANDROID_HOME%" mkdir "%ANDROID_HOME%"{% else %}mkdir -p "$ANDROID_HOME"{% endif %}''',
+    'android sdk install platforms/{{ vars.platform }} --sdk="{{ env.ANDROID_HOME }}" --no-metrics',
+    'android sdk install build-tools/{{ vars.build_tools }} --sdk="{{ env.ANDROID_HOME }}" --no-metrics',
+    'android sdk install platform-tools --sdk="{{ env.ANDROID_HOME }}" --no-metrics',
+]
+
+[tasks.compile]
+description = "仅检查 Kotlin 编译"
+depends = ["setup"]
+run = "sh gradlew :app:compileDebugKotlin"
+run_windows = "gradlew.bat :app:compileDebugKotlin"
+
+[tasks.build]
+description = "构建调试 APK"
+depends = ["setup"]
+run = "sh gradlew :app:assembleDebug"
+run_windows = "gradlew.bat :app:assembleDebug"
+
+[tasks.clean]
+description = "清理构建产物"
+run = "sh gradlew clean"
+run_windows = "gradlew.bat clean"
+
+[tasks.release]
+description = "构建正式 APK"
+depends = ["setup"]
+run = "sh gradlew :app:assembleRelease"
+run_windows = "gradlew.bat :app:assembleRelease"
+
+[tasks.launch]
+description = "安装并启动应用"
+depends = ["build"]
+run = [
+    "adb install -r app/build/outputs/apk/debug/app-universal-debug.apk",
+    "adb shell am start -n compose.iot/.MainActivity",
+]

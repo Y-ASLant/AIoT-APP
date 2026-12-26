@@ -1,25 +1,23 @@
 package compose.iot
 
-import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.annotation.RequiresApi
-import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.material3.MaterialTheme
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import compose.iot.mqtt.MqttForegroundService
-import compose.iot.ui.theme.function.Background
 import compose.iot.ui.theme.function.MainScaffold
 import compose.iot.ui.theme.page.*
 import compose.iot.ui.theme.page.video.VideoStreamPage
 import compose.iot.ui.theme.ui.theme.AIOT_ComposeTheme
 
 class MainActivity : ComponentActivity() {
-    @RequiresApi(Build.VERSION_CODES.S)
     override fun onCreate(savedInstanceState: Bundle?) {
         installSplashScreen()
         super.onCreate(savedInstanceState)
@@ -51,13 +49,17 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         setContent {
             AIOT_ComposeTheme {
-                Background()
-                val scope = rememberCoroutineScope()
                 val navController = rememberNavController()
+                val motion = MaterialTheme.motionScheme
 
-                NavHost(navController = navController, startDestination = "index") {
+                NavHost(
+                    navController = navController,
+                    startDestination = "index",
+                    enterTransition = { fadeIn(motion.defaultEffectsSpec()) },
+                    exitTransition = { fadeOut(motion.fastEffectsSpec()) },
+                ) {
                     composable("index") {
-                        MainScaffold(scope, navController)
+                        MainScaffold(navController)
                     }
                     composable("login") {
                         LoginPage(navController, mqttManager)
@@ -66,7 +68,7 @@ class MainActivity : ComponentActivity() {
                         HomeAssistantPage(navController)
                     }
                     composable("changelog") {
-                        ChangelogPage()
+                        ChangelogPage(onBack = { navController.navigateUp() })
                     }
                     composable("video_stream") {
                         VideoStreamPage(navController)

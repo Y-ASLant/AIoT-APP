@@ -1,165 +1,78 @@
 package compose.iot.ui.theme.function
 
-import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.animation.Crossfade
+import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.outlined.Settings
-import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
-import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Text
-import androidx.compose.runtime.Composable
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavController
-import compose.iot.AppState
 import compose.iot.R
 import compose.iot.ui.theme.page.AboutPage
 import compose.iot.ui.theme.page.DashPage
 import compose.iot.ui.theme.page.IndexPage
 import compose.iot.ui.theme.page.SettingsPage
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.launch
 
-/**
- * 应用主框架 — 采用 M3 Scaffold + NavigationBar
- *
- * 页面切换动画使用 M3 推荐的 Fade Through（淡入 + 微缩放）模式
- */
+private enum class Tab(val label: String, val title: String) {
+    DEVICES("首页", "设备中心"),
+    CONNECTIONS("面板", "连接设置"),
+    SETTINGS("设置", "系统设置"),
+    ABOUT("关于", "关于"),
+}
+
 @Composable
-fun MainScaffold(
-    scope: CoroutineScope,
-    navController: NavController,
-) {
+fun MainScaffold(navController: NavController) {
+    var selected by rememberSaveable { mutableStateOf(Tab.DEVICES) }
     Scaffold(
         bottomBar = {
-            if (AppState.selectedTab.intValue in 0..3) {
-                NavigationBar(
-                    modifier =
-                        Modifier
-                            .clip(RoundedCornerShape(topStart = 14.dp, topEnd = 14.dp)),
-                ) {
+            NavigationBar {
+                Tab.entries.forEach { tab ->
+                    val active = tab == selected
                     NavigationBarItem(
-                        selected = AppState.selectedTab.intValue == 0,
-                        onClick = {
-                            scope.launch { AppState.selectedTab.intValue = 0 }
-                        },
-                        icon = {
-                            Icon(
-                                painter =
-                                    painterResource(
-                                        if (AppState.selectedTab.intValue == 0) R.drawable.bnbfill else R.drawable.bnbline,
-                                    ),
-                                contentDescription = "首页",
-                                modifier = Modifier.size(24.dp),
-                            )
-                        },
-                        label = {
-                            Text(
-                                "首页",
-                                style = MaterialTheme.typography.labelMedium,
-                            )
-                        },
-                    )
-                    NavigationBarItem(
-                        selected = AppState.selectedTab.intValue == 1,
-                        onClick = {
-                            scope.launch { AppState.selectedTab.intValue = 1 }
-                        },
-                        icon = {
-                            Icon(
-                                painter =
-                                    painterResource(
-                                        if (AppState.selectedTab.intValue == 1) R.drawable.boardfill else R.drawable.boardline,
-                                    ),
-                                contentDescription = "面板",
-                                modifier = Modifier.size(24.dp),
-                            )
-                        },
-                        label = {
-                            Text(
-                                "面板",
-                                style = MaterialTheme.typography.labelMedium,
-                            )
-                        },
-                    )
-                    NavigationBarItem(
-                        selected = AppState.selectedTab.intValue == 2,
-                        onClick = {
-                            scope.launch { AppState.selectedTab.intValue = 2 }
-                        },
-                        icon = {
-                            Icon(
-                                imageVector = if (AppState.selectedTab.intValue == 2) Icons.Filled.Settings else Icons.Outlined.Settings,
-                                contentDescription = "设置",
-                                modifier = Modifier.size(24.dp),
-                            )
-                        },
-                        label = {
-                            Text(
-                                "设置",
-                                style = MaterialTheme.typography.labelMedium,
-                            )
-                        },
-                    )
-                    NavigationBarItem(
-                        selected = AppState.selectedTab.intValue == 3,
-                        onClick = {
-                            scope.launch { AppState.selectedTab.intValue = 3 }
-                        },
-                        icon = {
-                            Icon(
-                                painter =
-                                    painterResource(
-                                        if (AppState.selectedTab.intValue == 3) R.drawable.terminalboxfill else R.drawable.terminalboxline,
-                                    ),
-                                contentDescription = "关于",
-                                modifier = Modifier.size(24.dp),
-                            )
-                        },
-                        label = {
-                            Text(
-                                "关于",
-                                style = MaterialTheme.typography.labelMedium,
-                            )
-                        },
+                        selected = active,
+                        onClick = { selected = tab },
+                        icon = { TabIcon(tab, active) },
+                        label = { Text(tab.label) },
                     )
                 }
             }
         },
-    ) { innerPadding ->
-        // M3 Fade Through 动画: fadeOut → scaleIn + fadeIn
-        AnimatedContent(
-            targetState = AppState.selectedTab.intValue,
-            modifier =
-                Modifier
-                    .fillMaxSize()
-                    .padding(innerPadding),
-            transitionSpec = {
-                fadeIn(animationSpec = tween(200)) togetherWith
-                    fadeOut(animationSpec = tween(200))
-            },
+    ) { padding ->
+        Crossfade(
+            targetState = selected,
+            modifier = Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding),
+            animationSpec = MaterialTheme.motionScheme.defaultEffectsSpec(),
             label = "page_switch",
-        ) { targetTab ->
-            when (targetTab) {
-                0 -> IndexPage()
-                1 -> DashPage(navController)
-                2 -> SettingsPage(navController)
-                3 -> AboutPage(navController)
-                else -> {}
+        ) { tab ->
+            Column(modifier = Modifier.fillMaxSize()) {
+                TopAppBar(title = { Text(tab.title) }, windowInsets = WindowInsets(0))
+                when (tab) {
+                    Tab.DEVICES -> IndexPage()
+                    Tab.CONNECTIONS -> DashPage(navController)
+                    Tab.SETTINGS -> SettingsPage()
+                    Tab.ABOUT -> AboutPage(navController)
+                }
             }
         }
     }
+}
+
+@Composable
+private fun TabIcon(tab: Tab, active: Boolean) {
+    val drawable =
+        when (tab) {
+            Tab.DEVICES -> if (active) R.drawable.bnbfill else R.drawable.bnbline
+            Tab.CONNECTIONS -> if (active) R.drawable.boardfill else R.drawable.boardline
+            Tab.ABOUT -> if (active) R.drawable.terminalboxfill else R.drawable.terminalboxline
+            Tab.SETTINGS -> {
+                Icon(if (active) Icons.Filled.Settings else Icons.Outlined.Settings, contentDescription = null)
+                return
+            }
+        }
+    Icon(painterResource(drawable), contentDescription = null, modifier = Modifier.size(24.dp))
 }

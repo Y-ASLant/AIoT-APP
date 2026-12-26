@@ -3,15 +3,17 @@ package compose.iot.ui.theme.ui.theme
 import android.os.Build
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.MaterialExpressiveTheme
 import androidx.compose.material3.Shapes
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import compose.iot.AppState
 
 private val lightScheme =
     lightColorScheme(
@@ -108,28 +110,28 @@ fun AIOT_ComposeTheme(
             else -> lightScheme
         }
 
-    // Dynamic Corner Radius Based on AppState
-    val radius =
-        when (compose.iot.AppState.cornerShapeLevel.intValue) {
-            0 -> 8.dp
-            1 -> 12.dp
-            2 -> 16.dp
-            else -> 8.dp
+    val shapes =
+        when (AppState.cornerShapeLevel.intValue) {
+            0 -> remember { scaledShapes(0.75f) }
+            2 -> remember { scaledShapes(1.25f) }
+            else -> null // 使用 Material Expressive 的默认形状。
         }
 
-    val customShapes =
-        Shapes(
-            extraSmall = RoundedCornerShape(radius / 2),
-            small = RoundedCornerShape(radius),
-            medium = RoundedCornerShape(radius),
-            large = RoundedCornerShape(radius),
-            extraLarge = RoundedCornerShape(radius * 1.5f),
-        )
-
-    MaterialTheme(
+    MaterialExpressiveTheme(
         colorScheme = colorScheme,
-        typography = Typography,
-        shapes = customShapes,
+        shapes = shapes,
         content = content,
     )
 }
+
+private fun scaledShapes(scale: Float) =
+    Shapes(
+        extraSmall = RoundedCornerShape(4.dp * scale),
+        small = RoundedCornerShape(8.dp * scale),
+        medium = RoundedCornerShape(12.dp * scale),
+        large = RoundedCornerShape(16.dp * scale),
+        largeIncreased = RoundedCornerShape(20.dp * scale),
+        extraLarge = RoundedCornerShape(28.dp * scale),
+        extraLargeIncreased = RoundedCornerShape(32.dp * scale),
+        extraExtraLarge = RoundedCornerShape(48.dp * scale),
+    )

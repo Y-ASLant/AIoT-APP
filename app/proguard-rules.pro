@@ -66,9 +66,7 @@
 
 # 保留 MQTT 相关类
 -keep class org.eclipse.paho.client.mqttv3.** { *; }
--keep class org.eclipse.paho.android.service.** { *; }
 -dontwarn org.eclipse.paho.client.mqttv3.**
--dontwarn org.eclipse.paho.android.service.**
 
 # 保留 META-INF 服务文件
 -keep,allowobfuscation class * implements com.android.tools.lint.client.api.IssueRegistry

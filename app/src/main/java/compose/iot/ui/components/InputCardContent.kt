@@ -1,13 +1,11 @@
 package compose.iot.ui.components
 
-import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -16,7 +14,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
@@ -37,52 +34,36 @@ fun InputCardContent(
     var isLoading by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
 
-    Row(
+    fun finish(clearInput: Boolean) {
+        scope.launch {
+            delay(1000)
+            isLoading = false
+            if (clearInput) inputValue = ""
+        }
+    }
+
+    Column(
         modifier = Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically,
+        verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         OutlinedTextField(
             value = inputValue,
             onValueChange = { inputValue = it },
-            placeholder = { Text("请输入要发送的内容") },
-            modifier =
-                Modifier
-                    .weight(1f)
-                    .padding(end = 8.dp),
+            label = { Text("发送内容") },
+            modifier = Modifier.fillMaxWidth(),
             enabled = !isLoading,
             singleLine = true,
         )
         Button(
             onClick = {
                 isLoading = true
-                onSend(
-                    inputValue,
-                    {
-                        // onComplete
-                        scope.launch {
-                            delay(1000)
-                            isLoading = false
-                            inputValue = ""
-                        }
-                    },
-                    {
-                        // onError
-                        scope.launch {
-                            delay(1000)
-                            isLoading = false
-                        }
-                    },
-                )
+                onSend(inputValue, { finish(clearInput = true) }, { finish(clearInput = false) })
             },
-            modifier = Modifier.height(48.dp),
+            modifier = Modifier.fillMaxWidth(),
             enabled = inputValue.isNotBlank() && !isLoading,
         ) {
             if (isLoading) {
-                CircularProgressIndicator(
-                    modifier = Modifier.size(24.dp),
-                    color = MaterialTheme.colorScheme.onPrimary,
-                    strokeWidth = 2.dp,
-                )
+                CircularProgressIndicator(modifier = Modifier.size(24.dp))
             } else {
                 Text("发送")
             }

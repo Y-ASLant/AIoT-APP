@@ -1,22 +1,63 @@
 package compose.iot.ui.theme.page
 
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.*
-import androidx.compose.runtime.*
+import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
-import compose.iot.ui.theme.function.standardEnterTransition
-import compose.iot.ui.theme.function.standardExitTransition
 
 @Composable
-fun ChangelogPage() {
-    var isVisible by remember { mutableStateOf(true) }
+fun ChangelogPage(onBack: () -> Unit) {
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = { Text("更新日志") },
+                navigationIcon = {
+                    IconButton(onClick = onBack) {
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
+                    }
+                },
+            )
+        },
+    ) { padding ->
+        LazyColumn(
+            modifier = Modifier.fillMaxSize().padding(padding),
+            contentPadding = PaddingValues(16.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            items(changelogItems) { item ->
+                Card(modifier = Modifier.fillMaxWidth()) {
+                    Column(modifier = Modifier.padding(16.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                text = "版本 ${item.version}",
+                                style = MaterialTheme.typography.titleMedium,
+                                modifier = Modifier.weight(1f),
+                            )
+                            Text(
+                                text = item.date,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        Spacer(modifier = Modifier.height(8.dp))
+                        item.changes.forEach { change ->
+                            Text(text = "• $change", style = MaterialTheme.typography.bodyLarge)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
 
-    val changelogItems =
+private val changelogItems by
+    lazy {
         listOf(
             ChangelogItem(
                 version = "1.2.1",
@@ -196,95 +237,9 @@ fun ChangelogPage() {
                     ),
             ),
         )
-
-    Box(
-        modifier = Modifier.fillMaxSize(),
-        contentAlignment = Alignment.TopCenter,
-    ) {
-        AnimatedVisibility(
-            visible = isVisible,
-            enter = standardEnterTransition(initialOffsetY = -50),
-            exit = standardExitTransition(targetOffsetY = -50),
-        ) {
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.Top,
-                modifier =
-                    Modifier
-                        .fillMaxSize()
-                        .padding(top = 40.dp),
-            ) {
-                Spacer(modifier = Modifier.height(60.dp))
-
-                // 标题
-                Text(
-                    text = "更新日志",
-                    style = MaterialTheme.typography.headlineMedium,
-                    modifier = Modifier.padding(bottom = 24.dp),
-                )
-
-                // 更新日志列表
-                LazyColumn(
-                    modifier =
-                        Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 20.dp),
-                    verticalArrangement = Arrangement.spacedBy(16.dp),
-                ) {
-                    items(changelogItems) { item ->
-                        Card(
-                            modifier = Modifier.fillMaxWidth(),
-                            shape = MaterialTheme.shapes.small,
-                            colors =
-                                CardDefaults.cardColors(
-                                    containerColor = MaterialTheme.colorScheme.surfaceContainer,
-                                ),
-                        ) {
-                            Column(
-                                modifier = Modifier.padding(16.dp),
-                            ) {
-                                // 版本号和日期
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    Text(
-                                        text = "Version ${item.version}",
-                                        style = MaterialTheme.typography.titleLarge,
-                                    )
-                                    Text(
-                                        text = item.date,
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
-                                }
-
-                                Spacer(modifier = Modifier.height(8.dp))
-
-                                // 更新内容
-                                item.changes.forEach { change ->
-                                    Text(
-                                        text = "• $change",
-                                        style = MaterialTheme.typography.bodyLarge,
-                                        modifier = Modifier.padding(vertical = 2.dp),
-                                    )
-                                }
-                            }
-                        }
-                    }
-
-                    // 底部间距
-                    item {
-                        Spacer(modifier = Modifier.height(32.dp))
-                    }
-                }
-            }
-        }
     }
-}
 
-data class ChangelogItem(
+private data class ChangelogItem(
     val version: String,
     val date: String,
     val changes: List<String>,

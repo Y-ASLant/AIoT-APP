@@ -2,13 +2,17 @@ package compose.iot.ui.theme.function
 
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import compose.iot.mqtt.*
@@ -17,8 +21,8 @@ import compose.iot.mqtt.*
 fun MqttSubscribeDialog(
     onDismissRequest: () -> Unit,
     onSubscribe: (SubscriptionCard) -> Unit,
-    onDelete: (() -> Unit)? = null,
-    editingCard: SubscriptionCard? = null,
+    onDelete: (SubscriptionCard) -> Unit,
+    editingCard: SubscriptionCard?,
 ) {
     var topic by remember { mutableStateOf(editingCard?.topic ?: "") }
     var displayName by remember { mutableStateOf(editingCard?.displayName ?: "") }
@@ -27,15 +31,24 @@ fun MqttSubscribeDialog(
     var cardStyle by remember { mutableStateOf(editingCard?.cardStyle ?: CardStyle.FILLED) }
     var deviceType by remember { mutableStateOf(editingCard?.deviceType ?: DeviceType.SENSOR) }
     var serverType by remember { mutableStateOf(editingCard?.serverType ?: ServerType.EMQX) }
-    var isButtonStyle by remember { mutableStateOf(editingCard?.isButtonStyle == true) }
-    var isSliderStyle by remember { mutableStateOf(editingCard?.isSliderStyle == true) }
-    var isPushButtonStyle by remember { mutableStateOf(editingCard?.isPushButtonStyle == true) }
+    var control by remember {
+        mutableStateOf(
+            when {
+                editingCard?.isButtonStyle == true -> Control.SWITCH
+                editingCard?.isSliderStyle == true -> Control.SLIDER
+                editingCard?.isPushButtonStyle == true -> Control.BUTTON
+                else -> Control.INPUT
+            },
+        )
+    }
     var switchOnValue by remember { mutableStateOf(editingCard?.switchOnValue ?: "1") }
     var switchOffValue by remember { mutableStateOf(editingCard?.switchOffValue ?: "0") }
     var buttonValue by remember { mutableStateOf(editingCard?.buttonValue ?: "1") }
     var sliderMin by remember { mutableStateOf(editingCard?.sliderMin?.toString() ?: "0") }
     var sliderMax by remember { mutableStateOf(editingCard?.sliderMax?.toString() ?: "100") }
     var sliderStep by remember { mutableStateOf(editingCard?.sliderStep?.toString() ?: "1") }
+    val isActuator = deviceType == DeviceType.ACTUATOR
+    val isMqtt = serverType == ServerType.EMQX
 
     AlertDialog(
         onDismissRequest = onDismissRequest,
@@ -45,276 +58,98 @@ fun MqttSubscribeDialog(
                 modifier =
                     Modifier
                         .fillMaxWidth()
-                        .heightIn(max = 500.dp)
-                        .verticalScroll(rememberScrollState())
-                        .padding(vertical = 8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
+                        .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                // 服务类型选择
-                Text("服务类型", style = MaterialTheme.typography.labelMedium)
-                SingleChoiceSegmentedButtonRow(
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    ServerType.entries.forEachIndexed { index, type ->
-                        SegmentedButton(
-                            selected = serverType == type,
-                            onClick = { serverType = type },
-                            shape = SegmentedButtonDefaults.itemShape(index = index, count = ServerType.entries.size),
-                        ) {
-                            Text(
-                                when (type) {
-                                    ServerType.EMQX -> "EMQX"
-                                    ServerType.HomeAssistant -> "HomeAssistant"
-                                },
-                            )
-                        }
+                ChoiceGroup("服务类型", ServerType.entries, serverType, { serverType = it }) {
+                    when (it) {
+                        ServerType.EMQX -> "EMQX"
+                        ServerType.HomeAssistant -> "Home Assistant"
                     }
                 }
+                ChoiceGroup("设备类型", DeviceType.entries, deviceType, { deviceType = it }) { it.label }
 
-                // 设备类型选择
-                Text("设备类型", style = MaterialTheme.typography.labelMedium)
-                SingleChoiceSegmentedButtonRow(
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    DeviceType.entries.forEachIndexed { index, type ->
-                        SegmentedButton(
-                            selected = deviceType == type,
-                            onClick = { deviceType = type },
-                            shape = SegmentedButtonDefaults.itemShape(index = index, count = DeviceType.entries.size),
-                        ) {
-                            Text(
-                                when (type) {
-                                    DeviceType.SENSOR -> "传感器"
-                                    DeviceType.ACTUATOR -> "执行器"
-                                },
-                            )
-                        }
-                    }
-                }
-
-                OutlinedTextField(
+                CardField(
                     value = topic,
-                    onValueChange = { topic = it },
-                    label = { Text("MQTT主题或HA实体ID") },
-                    placeholder = { Text("例如: device/status") },
-                    modifier = Modifier.fillMaxWidth(),
-                    singleLine = true,
+                    onChange = { topic = it },
+                    label = if (isMqtt) "MQTT 主题" else "HA 实体 ID",
+                    placeholder = if (isMqtt) "例如：device/status" else "例如：sensor.temperature",
                 )
+                CardField(displayName, { displayName = it }, "显示名称", "例如: 温度")
+                CardField(jsonParam, { jsonParam = it }, "JSON 字段", "例如: state")
+                CardField(unitSuffix, { unitSuffix = it }, "单位后缀（可选）", "例如: °C")
 
-                OutlinedTextField(
-                    value = displayName,
-                    onValueChange = { displayName = it },
-                    label = { Text("显示名称") },
-                    placeholder = { Text("例如: 温度") },
-                    modifier = Modifier.fillMaxWidth(),
-                    singleLine = true,
-                )
+                if (isActuator) {
+                    ChoiceGroup("控制类型", Control.entries, control, { control = it }) { it.label }
 
-                OutlinedTextField(
-                    value = jsonParam,
-                    onValueChange = { jsonParam = it },
-                    label = { Text("MQTT消息JSON字段") },
-                    placeholder = { Text("例如: state") },
-                    modifier = Modifier.fillMaxWidth(),
-                    singleLine = true,
-                )
-
-                OutlinedTextField(
-                    value = unitSuffix,
-                    onValueChange = { unitSuffix = it },
-                    label = { Text("单位后缀（可选）") },
-                    placeholder = { Text("例如: °C") },
-                    modifier = Modifier.fillMaxWidth(),
-                    singleLine = true,
-                )
-
-                // 如果是执行器，显示控制类型选择
-                if (deviceType == DeviceType.ACTUATOR) {
-                    Text("控制类型", style = MaterialTheme.typography.labelMedium)
-
-                    SingleChoiceSegmentedButtonRow(
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        SegmentedButton(
-                            selected = isButtonStyle,
-                            onClick = {
-                                isButtonStyle = true
-                                isSliderStyle = false
-                                isPushButtonStyle = false
-                            },
-                            shape = SegmentedButtonDefaults.itemShape(index = 0, count = 4),
-                        ) {
-                            Text("开关")
+                    when (control) {
+                        Control.SWITCH -> {
+                            CardField(switchOnValue, { switchOnValue = it }, "开启时的值", "例如: 1")
+                            CardField(switchOffValue, { switchOffValue = it }, "关闭时的值", "例如: 0")
                         }
-                        SegmentedButton(
-                            selected = isSliderStyle,
-                            onClick = {
-                                isButtonStyle = false
-                                isSliderStyle = true
-                                isPushButtonStyle = false
-                            },
-                            shape = SegmentedButtonDefaults.itemShape(index = 1, count = 4),
-                        ) {
-                            Text("滑块")
+                        Control.SLIDER -> {
+                            CardField(sliderMin, { sliderMin = it }, "最小值", keyboardType = KeyboardType.Decimal)
+                            CardField(sliderMax, { sliderMax = it }, "最大值", keyboardType = KeyboardType.Decimal)
+                            CardField(sliderStep, { sliderStep = it }, "步进值", keyboardType = KeyboardType.Decimal)
                         }
-                        SegmentedButton(
-                            selected = isPushButtonStyle,
-                            onClick = {
-                                isButtonStyle = false
-                                isSliderStyle = false
-                                isPushButtonStyle = true
-                            },
-                            shape = SegmentedButtonDefaults.itemShape(index = 2, count = 4),
-                        ) {
-                            Text("按钮")
-                        }
-                        SegmentedButton(
-                            selected = !isButtonStyle && !isSliderStyle && !isPushButtonStyle,
-                            onClick = {
-                                isButtonStyle = false
-                                isSliderStyle = false
-                                isPushButtonStyle = false
-                            },
-                            shape = SegmentedButtonDefaults.itemShape(index = 3, count = 4),
-                        ) {
-                            Text("输入")
-                        }
-                    }
-
-                    // 根据所选控制类型显示不同的配置选项
-                    if (isButtonStyle) {
-                        OutlinedTextField(
-                            value = switchOnValue,
-                            onValueChange = { switchOnValue = it },
-                            label = { Text("开启时的值") },
-                            placeholder = { Text("例如: 1") },
-                            modifier = Modifier.fillMaxWidth(),
-                            singleLine = true,
-                        )
-                        OutlinedTextField(
-                            value = switchOffValue,
-                            onValueChange = { switchOffValue = it },
-                            label = { Text("关闭时的值") },
-                            placeholder = { Text("例如: 0") },
-                            modifier = Modifier.fillMaxWidth(),
-                            singleLine = true,
-                        )
-                    }
-
-                    // 滑块配置
-                    if (isSliderStyle) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            OutlinedTextField(
-                                value = sliderMin,
-                                onValueChange = { sliderMin = it },
-                                label = { Text("最小值") },
-                                modifier = Modifier.weight(1f),
-                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                            )
-
-                            OutlinedTextField(
-                                value = sliderMax,
-                                onValueChange = { sliderMax = it },
-                                label = { Text("最大值") },
-                                modifier = Modifier.weight(1f),
-                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                            )
-                        }
-
-                        OutlinedTextField(
-                            value = sliderStep,
-                            onValueChange = { sliderStep = it },
-                            label = { Text("步进值") },
-                            modifier = Modifier.fillMaxWidth(),
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                        )
-                    }
-
-                    // 按钮配置
-                    if (isPushButtonStyle) {
-                        OutlinedTextField(
-                            value = buttonValue,
-                            onValueChange = { buttonValue = it },
-                            label = { Text("按钮值") },
-                            placeholder = { Text("按钮点击时发送的值") },
-                            modifier = Modifier.fillMaxWidth(),
-                        )
+                        Control.BUTTON ->
+                            CardField(buttonValue, { buttonValue = it }, "按钮值", "按钮点击时发送的值", singleLine = false)
+                        Control.INPUT -> Unit
                     }
                 }
 
-                // 卡片样式选择
-                Text("卡片样式", style = MaterialTheme.typography.labelMedium)
-                SingleChoiceSegmentedButtonRow(
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    CardStyle.entries.forEachIndexed { index, style ->
-                        SegmentedButton(
-                            selected = cardStyle == style,
-                            onClick = { cardStyle = style },
-                            shape = SegmentedButtonDefaults.itemShape(index = index, count = CardStyle.entries.size),
-                        ) {
-                            Text(
-                                when (style) {
-                                    CardStyle.HIGHLIGHT -> "高亮"
-                                    CardStyle.MINIMAL -> "简约"
-                                    CardStyle.FILLED -> "填充"
-                                },
-                            )
-                        }
+                ChoiceGroup("卡片样式", CardStyle.entries, cardStyle, { cardStyle = it }) {
+                    when (it) {
+                        CardStyle.HIGHLIGHT -> "高亮"
+                        CardStyle.MINIMAL -> "简约"
+                        CardStyle.FILLED -> "填充"
                     }
                 }
 
-                // 删除按钮（仅在编辑模式下显示）
-                if (editingCard != null && onDelete != null) {
-                    Spacer(modifier = Modifier.height(16.dp))
+                if (editingCard != null) {
                     FilledTonalButton(
-                        onClick = onDelete,
+                        onClick = { onDelete(editingCard) },
                         modifier = Modifier.fillMaxWidth(),
                         colors =
                             ButtonDefaults.filledTonalButtonColors(
                                 containerColor = MaterialTheme.colorScheme.errorContainer,
-                                contentColor = MaterialTheme.colorScheme.error,
+                                contentColor = MaterialTheme.colorScheme.onErrorContainer,
                             ),
                     ) {
                         Icon(
                             Icons.Default.Delete,
                             contentDescription = null,
-                            modifier = Modifier.size(20.dp),
+                            modifier = Modifier.size(ButtonDefaults.IconSize),
                         )
-                        Spacer(modifier = Modifier.width(8.dp))
+                        Spacer(modifier = Modifier.width(ButtonDefaults.IconSpacing))
                         Text("删除此卡片")
                     }
                 }
             }
         },
         confirmButton = {
-            Button(
+            TextButton(
                 onClick = {
-                    if (topic.isNotBlank() && displayName.isNotBlank() && jsonParam.isNotBlank()) {
-                        onSubscribe(
-                            SubscriptionCard(
-                                topic = topic,
-                                displayName = displayName,
-                                jsonParam = jsonParam,
-                                unitSuffix = unitSuffix,
-                                cardStyle = cardStyle,
-                                deviceType = deviceType,
-                                serverType = serverType,
-                                isButtonStyle = if (deviceType == DeviceType.ACTUATOR) isButtonStyle else false,
-                                isSliderStyle = if (deviceType == DeviceType.ACTUATOR) isSliderStyle else false,
-                                isPushButtonStyle = if (deviceType == DeviceType.ACTUATOR) isPushButtonStyle else false,
-                                switchOnValue = if (deviceType == DeviceType.ACTUATOR) switchOnValue else "1",
-                                switchOffValue = if (deviceType == DeviceType.ACTUATOR) switchOffValue else "0",
-                                buttonValue = if (deviceType == DeviceType.ACTUATOR) buttonValue else "1",
-                                sliderMin = if (deviceType == DeviceType.ACTUATOR) sliderMin.toFloatOrNull() ?: 0f else 0f,
-                                sliderMax = if (deviceType == DeviceType.ACTUATOR) sliderMax.toFloatOrNull() ?: 100f else 100f,
-                                sliderStep = if (deviceType == DeviceType.ACTUATOR) sliderStep.toFloatOrNull() ?: 1f else 1f,
-                            ),
-                        )
-                    }
+                    onSubscribe(
+                        SubscriptionCard(
+                            topic = topic,
+                            displayName = displayName,
+                            jsonParam = jsonParam,
+                            unitSuffix = unitSuffix,
+                            cardStyle = cardStyle,
+                            deviceType = deviceType,
+                            serverType = serverType,
+                            isButtonStyle = isActuator && control == Control.SWITCH,
+                            isSliderStyle = isActuator && control == Control.SLIDER,
+                            isPushButtonStyle = isActuator && control == Control.BUTTON,
+                            switchOnValue = if (isActuator) switchOnValue else "1",
+                            switchOffValue = if (isActuator) switchOffValue else "0",
+                            buttonValue = if (isActuator) buttonValue else "1",
+                            sliderMin = if (isActuator) sliderMin.toFloatOrNull() ?: 0f else 0f,
+                            sliderMax = if (isActuator) sliderMax.toFloatOrNull() ?: 100f else 100f,
+                            sliderStep = if (isActuator) sliderStep.toFloatOrNull() ?: 1f else 1f,
+                        ),
+                    )
                 },
                 enabled = topic.isNotBlank() && displayName.isNotBlank() && jsonParam.isNotBlank(),
             ) {
@@ -327,4 +162,72 @@ fun MqttSubscribeDialog(
             }
         },
     )
+}
+
+internal val DeviceType.label: String
+    get() =
+        when (this) {
+            DeviceType.SENSOR -> "传感器"
+            DeviceType.ACTUATOR -> "执行器"
+        }
+
+@Composable
+private fun CardField(
+    value: String,
+    onChange: (String) -> Unit,
+    label: String,
+    placeholder: String? = null,
+    keyboardType: KeyboardType = KeyboardType.Text,
+    singleLine: Boolean = true,
+) {
+    OutlinedTextField(
+        value = value,
+        onValueChange = onChange,
+        label = { Text(label) },
+        placeholder = placeholder?.let { hint -> { Text(hint) } },
+        modifier = Modifier.fillMaxWidth(),
+        keyboardOptions = KeyboardOptions(keyboardType = keyboardType),
+        singleLine = singleLine,
+    )
+}
+
+private enum class Control(val label: String) {
+    SWITCH("开关"),
+    SLIDER("滑块"),
+    BUTTON("按钮"),
+    INPUT("输入"),
+}
+
+@Composable
+private fun <T> ChoiceGroup(
+    title: String,
+    options: List<T>,
+    selected: T,
+    onSelect: (T) -> Unit,
+    label: (T) -> String,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(title, style = MaterialTheme.typography.titleMedium)
+        FlowRow(
+            modifier = Modifier.fillMaxWidth().selectableGroup(),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            options.forEach { option ->
+                Row(
+                    modifier = Modifier
+                        .selectable(
+                            selected = selected == option,
+                            role = Role.RadioButton,
+                            onClick = { onSelect(option) },
+                        )
+                        .minimumInteractiveComponentSize(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    RadioButton(selected = selected == option, onClick = null)
+                    Text(label(option), style = MaterialTheme.typography.bodyLarge)
+                }
+            }
+        }
+    }
 }

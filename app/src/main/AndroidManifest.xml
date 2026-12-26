@@ -21,10 +21,8 @@
         android:networkSecurityConfig="@xml/network_security_config"
         android:theme="@style/Theme.AIOT_Compose.Splash">
 
-        <service android:name="org.eclipse.paho.android.service.MqttService" />
-        
-        <service android:name=".mqtt.MqttForegroundService" 
-            android:foregroundServiceType="dataSync" 
+        <service android:name=".mqtt.MqttForegroundService"
+            android:foregroundServiceType="dataSync"
             android:exported="false" />
 
         <activity

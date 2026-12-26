@@ -8,18 +8,17 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
-import androidx.compose.material3.Switch
+import androidx.compose.material3.SliderState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.scale
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 
 /**
@@ -33,8 +32,7 @@ import androidx.compose.ui.unit.dp
  * @param step 滑块步进
  * @param unitSuffix 数值单位后缀
  * @param continuousMode 是否启用实时控制模式
- * @param onValueChange 实时控制模式下每次滑动时回调
- * @param onValueChangeFinished 松手发送模式下松手时回调
+ * @param onSend 实时模式下每次滑动发送，否则仅在松手时发送
  * @param onToggleContinuousMode 切换实时控制模式
  */
 @Composable
@@ -45,19 +43,19 @@ fun SliderCardContent(
     step: Float,
     unitSuffix: String,
     continuousMode: Boolean,
-    onValueChange: (Float) -> Unit,
-    onValueChangeFinished: (Float) -> Unit,
+    onSend: (Float) -> Unit,
     onToggleContinuousMode: (Boolean) -> Unit,
 ) {
-    // 本地滑块位置（拖拽时立即更新，保证流畅）
-    var sliderPosition by remember { mutableFloatStateOf(externalValue) }
-    var isDragging by remember { mutableStateOf(false) }
-
-    // 仅在未拖拽时同步外部值
-    LaunchedEffect(externalValue) {
-        if (!isDragging) {
-            sliderPosition = externalValue
+    val slider =
+        remember(min, max, step) {
+            val steps = if (step > 0f) (((max - min) / step).toInt() - 1).coerceAtLeast(0) else 0
+            SliderState(value = externalValue, steps = steps, trackRange = min..max)
         }
+    var isDragging by remember(slider) { mutableStateOf(false) }
+
+    // 拖动期间不让设备回传的旧值覆盖手指位置。
+    LaunchedEffect(slider, externalValue) {
+        if (!isDragging) slider.value = externalValue
     }
 
     Column(
@@ -65,66 +63,49 @@ fun SliderCardContent(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        // 数值显示 + 实时控制开关
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(
-                text = String.format("%.1f", sliderPosition) + unitSuffix,
-                style = MaterialTheme.typography.titleLarge,
-            )
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    text = "实时控制",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f),
-                )
-                Switch(
-                    checked = continuousMode,
-                    onCheckedChange = onToggleContinuousMode,
-                    modifier = Modifier.scale(0.7f),
-                )
-            }
-        }
+        Text(
+            text = String.format("%.1f", slider.value) + unitSuffix,
+            style = MaterialTheme.typography.titleLarge,
+        )
 
         Slider(
-            value = sliderPosition,
+            state = slider,
             onValueChange = { newValue ->
                 isDragging = true
-                sliderPosition = newValue
-                if (continuousMode) {
-                    val formatted = String.format("%.1f", newValue).toFloat()
-                    onValueChange(formatted)
-                }
+                slider.value = newValue
+                if (continuousMode) onSend(slider.value)
             },
             onValueChangeFinished = {
                 isDragging = false
-                val formatted = String.format("%.1f", sliderPosition).toFloat()
-                if (!continuousMode) {
-                    onValueChangeFinished(formatted)
-                }
+                if (!continuousMode) onSend(slider.value)
             },
-            valueRange = min..max,
-            steps = ((max - min) / step).toInt() - 1,
         )
 
         // 最小/最大值标签
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Text(
                 text = String.format("%.1f", min),
+                modifier = Modifier.weight(1f),
                 style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             Text(
                 text = String.format("%.1f", max),
+                modifier = Modifier.weight(1f),
+                textAlign = TextAlign.End,
                 style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
+
+        SwitchCardContent(
+            isOn = continuousMode,
+            isLoading = false,
+            label = "实时控制",
+            onToggle = onToggleContinuousMode,
+        )
     }
 }
