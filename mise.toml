@@ -47,7 +47,7 @@ run = "sh gradlew clean"
 run_windows = "gradlew.bat clean"
 
 [tasks.release]
-description = "构建正式 APK"
+description = "构建已签名的正式 APK"
 depends = ["setup"]
 run = "sh gradlew :app:assembleRelease"
 run_windows = "gradlew.bat :app:assembleRelease"

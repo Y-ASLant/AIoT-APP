@@ -3,54 +3,42 @@ package compose.iot.ui.theme.page
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import compose.iot.ui.design.AppCard
+import compose.iot.ui.design.AppTopBar
+import top.yukonga.miuix.kmp.basic.*
+import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 @Composable
 fun ChangelogPage(onBack: () -> Unit) {
-    Scaffold(
-        topBar = {
-            TopAppBar(
-                title = { Text("更新日志") },
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
-                    }
-                },
-            )
-        },
-    ) { padding ->
+    Scaffold(topBar = { AppTopBar("更新日志", onBack) }) { padding ->
         LazyColumn(
             modifier = Modifier.fillMaxSize().padding(padding),
-            contentPadding = PaddingValues(16.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
+            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            items(changelogItems) { item ->
-                Card(modifier = Modifier.fillMaxWidth()) {
-                    Column(modifier = Modifier.padding(16.dp)) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(
-                                text = "版本 ${item.version}",
-                                style = MaterialTheme.typography.titleMedium,
-                                modifier = Modifier.weight(1f),
-                            )
-                            Text(
-                                text = item.date,
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                        Spacer(modifier = Modifier.height(8.dp))
-                        item.changes.forEach { change ->
-                            Text(text = "• $change", style = MaterialTheme.typography.bodyLarge)
-                        }
-                    }
+            items(changelogItems, key = { it.version }) { item ->
+                AppCard(modifier = Modifier.fillMaxWidth()) {
+                    BasicComponent(
+                        title = "版本 ${item.version}",
+                        summary = item.date,
+                        bottomAction = { ReleaseNotes(item.changes) },
+                    )
                 }
+            }
+        }
+    }
+}
+
+@Composable
+internal fun ReleaseNotes(changes: List<String>) {
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        changes.forEach { change ->
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("•", style = MiuixTheme.textStyles.body1, color = MiuixTheme.colorScheme.primary)
+                Text(change, style = MiuixTheme.textStyles.body1)
             }
         }
     }
@@ -59,6 +47,19 @@ fun ChangelogPage(onBack: () -> Unit) {
 private val changelogItems by
     lazy {
         listOf(
+            ChangelogItem(
+                version = "2.0.0",
+                date = "2026-12-26",
+                changes =
+                    listOf(
+                        "独立管理 MQTT 和 Home Assistant 数据源",
+                        "调整面板和设备布局，手机采用悬浮底部导航",
+                        "同一数据点可在多个仪表盘展示，支持拖动布局与双向控制",
+                        "新增历史曲线、CSV 导出、消息监视器和连接诊断",
+                        "新增配置备份、二维码分享、告警规则及桌面小组件",
+                        "支持平板横屏、常亮显示和凭据加密存储",
+                    ),
+            ),
             ChangelogItem(
                 version = "1.2.1",
                 date = "2025-05-13",

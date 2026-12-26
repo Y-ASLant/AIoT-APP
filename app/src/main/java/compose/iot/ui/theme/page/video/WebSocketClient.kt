@@ -1,88 +1,115 @@
 package compose.iot.ui.theme.page.video
 
-import kotlinx.coroutines.suspendCancellableCoroutine
+import android.content.Context
+import compose.iot.core.Credentials
+import compose.iot.core.Store
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
-import okhttp3.*
-import timber.log.Timber
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.Response
+import okhttp3.WebSocket
+import okhttp3.WebSocketListener
 import java.util.concurrent.TimeUnit
-import kotlin.coroutines.resume
 
-/**
- * WebSocket客户端辅助类，用于测试WebSocket连接
- */
-class WebSocketClient {
-    companion object {
-        private const val TAG = "WebSocketClient"
-        private const val TIMEOUT_MS = 5000L // 5秒超时
+@Serializable
+data class VideoConfig(
+    val host: String = "",
+    val port: String = "8080",
+    val path: String = "/video",
+    val secure: Boolean = true,
+    val username: String = "",
+    val password: String = "",
+) {
+    val url: String
+        get() = (if (secure) "wss" else "ws") + "://$host:$port/${path.removePrefix("/")}"
 
-        /**
-         * 测试WebSocket连接
-         * @param url WebSocket URL
-         * @return 包含连接结果和错误信息的Pair
-         */
-        suspend fun testConnection(url: String): Pair<Boolean, String> {
-            return try {
-                val client =
-                    OkHttpClient.Builder()
-                        .connectTimeout(TIMEOUT_MS, TimeUnit.MILLISECONDS)
-                        .readTimeout(TIMEOUT_MS, TimeUnit.MILLISECONDS)
-                        .writeTimeout(TIMEOUT_MS, TimeUnit.MILLISECONDS)
-                        .build()
+    fun request(): Request {
+        require(host.isNotBlank() && host.none { it in "@/?#\\" } && port.toIntOrNull() in 1..65535)
+        val builder = Request.Builder().url(url)
+        if (username.isNotBlank()) builder.header("Authorization", okhttp3.Credentials.basic(username, password))
+        return builder.build()
+    }
+}
 
-                val request =
-                    Request.Builder()
-                        .url(url)
-                        .build()
+private const val VIDEO_KEY = "@video"
 
-                // 使用协程包装WebSocket连接过程
-                val result =
-                    withTimeoutOrNull(TIMEOUT_MS) {
-                        suspendCancellableCoroutine { continuation ->
-                            val webSocket =
-                                client.newWebSocket(
-                                    request,
-                                    object : WebSocketListener() {
-                                        override fun onOpen(
-                                            webSocket: WebSocket,
-                                            response: Response,
-                                        ) {
-                                            Timber.d("WebSocket连接成功: $url")
-                                            webSocket.close(1000, "测试完成")
-                                            continuation.resume(Pair(true, ""))
-                                        }
+class VideoSettings(
+    private val store: Store,
+) {
+    private val current = MutableStateFlow(VideoConfig())
+    val config = current.asStateFlow()
 
-                                        override fun onFailure(
-                                            webSocket: WebSocket,
-                                            t: Throwable,
-                                            response: Response?,
-                                        ) {
-                                            val errorMsg = t.message ?: "未知错误"
-                                            Timber.e(t, "WebSocket连接失败: $errorMsg")
-                                            continuation.resume(Pair(false, errorMsg))
-                                        }
+    suspend fun load(context: Context) {
+        val old = context.getSharedPreferences("video_stream_prefs", Context.MODE_PRIVATE)
+        val saved = store.credentials(VIDEO_KEY).password
+        if (saved.isNotEmpty()) {
+            current.value = Json.decodeFromString<VideoConfig>(saved)
+        } else if (old.all.isNotEmpty()) {
+            save(
+                VideoConfig(
+                    host = old.getString("server_url", "").orEmpty(),
+                    port = old.getString("port", "8080").orEmpty(),
+                    path = old.getString("path", "/video").orEmpty(),
+                    secure = old.getBoolean("is_secure", false),
+                    username = old.getString("username", "").orEmpty(),
+                    password = old.getString("password", "").orEmpty(),
+                ),
+            )
+        }
+        if (old.all.isNotEmpty()) check(old.edit().clear().commit())
+    }
 
-                                        override fun onClosed(
-                                            webSocket: WebSocket,
-                                            code: Int,
-                                            reason: String,
-                                        ) {
-                                            Timber.d("WebSocket连接已关闭: code=$code, reason=$reason")
-                                        }
-                                    },
-                                )
+    suspend fun save(settings: VideoConfig) =
+        withContext(Dispatchers.IO) {
+            store.saveCredentials(VIDEO_KEY, Credentials(password = Json.encodeToString(settings)))
+            current.value = settings
+        }
+}
 
-                            continuation.invokeOnCancellation {
-                                Timber.d("取消WebSocket连接")
-                                webSocket.cancel()
-                            }
-                        }
+internal object WebSocketClient {
+    val client =
+        OkHttpClient
+            .Builder()
+            .connectTimeout(5, TimeUnit.SECONDS)
+            .readTimeout(30, TimeUnit.SECONDS)
+            .writeTimeout(15, TimeUnit.SECONDS)
+            .followRedirects(false)
+            .build()
+
+    suspend fun testConnection(request: Request): Boolean {
+        val result = CompletableDeferred<Boolean>()
+        val socket =
+            client.newWebSocket(
+                request,
+                object : WebSocketListener() {
+                    override fun onOpen(
+                        webSocket: WebSocket,
+                        response: Response,
+                    ) {
+                        webSocket.close(1000, "测试完成")
+                        result.complete(true)
                     }
 
-                result ?: Pair(false, "连接超时")
-            } catch (e: Exception) {
-                Timber.e(e, "测试WebSocket连接时发生异常")
-                Pair(false, e.message ?: "连接异常")
-            }
+                    override fun onFailure(
+                        webSocket: WebSocket,
+                        t: Throwable,
+                        response: Response?,
+                    ) {
+                        result.complete(false)
+                    }
+                },
+            )
+        return try {
+            withTimeoutOrNull(5000L) { result.await() } == true
+        } finally {
+            if (!result.isCompleted) socket.cancel()
         }
     }
 }

@@ -1,11 +1,12 @@
 package compose.iot.ui.components
 
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /**
  * 传感器数据展示卡片内容
@@ -18,18 +19,19 @@ fun SensorCardContent(
     value: String?,
     unitSuffix: String,
 ) {
+    val waiting = value == null || value == "unknown"
     Text(
-        text = when (value) {
-            null -> "等待数据…"
-            "unknown" -> "状态未知"
-            else -> "$value$unitSuffix"
-        },
+        text =
+            when (value) {
+                null -> "等待数据…"
+                "unknown" -> "状态未知"
+                else -> "$value$unitSuffix"
+            },
         modifier = Modifier.fillMaxWidth(),
         textAlign = TextAlign.Center,
-        style = if (value == null || value == "unknown") {
-            MaterialTheme.typography.bodyLarge
-        } else {
-            MaterialTheme.typography.titleLarge
-        },
+        maxLines = 3,
+        overflow = TextOverflow.Ellipsis,
+        style = if (waiting) MiuixTheme.textStyles.body1 else MiuixTheme.textStyles.title2,
+        color = if (waiting) MiuixTheme.colorScheme.onSurfaceVariantSummary else MiuixTheme.colorScheme.onSurface,
     )
 }

@@ -2,87 +2,134 @@ package compose.iot
 
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.material3.MaterialTheme
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.dp
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
+import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
+import compose.iot.core.AppHub
 import compose.iot.mqtt.MqttForegroundService
+import compose.iot.ui.components.ActionDialog
+import compose.iot.ui.design.AppTopBar
+import compose.iot.ui.theme.AppTheme
+import compose.iot.ui.theme.LocalAppearance
 import compose.iot.ui.theme.function.MainScaffold
-import compose.iot.ui.theme.page.*
+import compose.iot.ui.theme.page.AboutPage
+import compose.iot.ui.theme.page.AppearancePage
+import compose.iot.ui.theme.page.ChangelogPage
 import compose.iot.ui.theme.page.video.VideoStreamPage
-import compose.iot.ui.theme.ui.theme.AIOT_ComposeTheme
+import compose.iot.ui.v2.AlertsPage
+import compose.iot.ui.v2.HistoryPage
+import compose.iot.ui.v2.TransferPage
+import top.yukonga.miuix.kmp.basic.*
+import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         installSplashScreen()
         super.onCreate(savedInstanceState)
-
-        val app = application as AiotApp
-        val mqttManager = app.mqttManager
-        val prefs = app.preferencesManager
-
-        // 初始化界面状态
-        AppState.cornerShapeLevel.intValue = prefs.cornerShapeLevel
-        AppState.appKeepAlive.value = prefs.appKeepAlive
-
-        if (prefs.appKeepAlive) {
-            MqttForegroundService.start(this)
-        }
-
-        // 自动连接 MQTT（配置已在 AiotApp.onCreate 中设置）
-        if (prefs.mqttAutoConnect) {
-            mqttManager.connect(
-                onConnectComplete = {
-                    timber.log.Timber.i("MQTT 自动连接成功")
-                },
-                onError = { error ->
-                    timber.log.Timber.w("MQTT 自动连接失败: %s", error)
-                },
-            )
-        }
-
         enableEdgeToEdge()
+        val app = application as AiotApp
+        if (app.preferencesManager.appKeepAlive) MqttForegroundService.start(this)
         setContent {
-            AIOT_ComposeTheme {
-                val navController = rememberNavController()
-                val motion = MaterialTheme.motionScheme
-
-                NavHost(
-                    navController = navController,
-                    startDestination = "index",
-                    enterTransition = { fadeIn(motion.defaultEffectsSpec()) },
-                    exitTransition = { fadeOut(motion.fastEffectsSpec()) },
-                ) {
-                    composable("index") {
-                        MainScaffold(navController)
-                    }
-                    composable("login") {
-                        LoginPage(navController, mqttManager)
-                    }
-                    composable("homeassistant") {
-                        HomeAssistantPage(navController)
-                    }
-                    composable("changelog") {
-                        ChangelogPage(onBack = { navController.navigateUp() })
-                    }
-                    composable("video_stream") {
-                        VideoStreamPage(navController)
-                    }
-                }
+            AppTheme {
+                AppContent(app.hub)
             }
         }
     }
+}
 
-    override fun onDestroy() {
-        super.onDestroy()
-        val prefs = (application as AiotApp).preferencesManager
-        if (!prefs.appKeepAlive) {
-            (application as AiotApp).mqttManager.release()
+@Composable
+private fun AppContent(hub: AppHub) {
+    val ready by hub.ready.collectAsStateWithLifecycle()
+    val failure by hub.failure.collectAsStateWithLifecycle()
+    val notices by hub.notices.collectAsStateWithLifecycle()
+    val view = LocalView.current
+    val keepOn = AppState.keepScreenOn.value
+    DisposableEffect(view, keepOn) {
+        view.keepScreenOn = keepOn
+        onDispose { view.keepScreenOn = false }
+    }
+    if (!ready || failure != null) {
+        Surface(modifier = Modifier.fillMaxSize()) {
+            Box(Modifier.safeDrawingPadding().padding(24.dp), contentAlignment = Alignment.Center) {
+                val error = failure
+                if (error != null) Text(error, color = MiuixTheme.colorScheme.error) else InfiniteProgressIndicator()
+            }
+        }
+        return
+    }
+    if (notices.isNotEmpty()) {
+        ActionDialog("本地数据升级", onDismiss = hub::dismissNotices, confirmText = "知道了") {
+            Text(notices.joinToString("\n"), style = MiuixTheme.textStyles.body1)
+        }
+    }
+    val nav = rememberNavController()
+    val destination by nav.currentBackStackEntryAsState()
+    val snackbar = remember { SnackbarHostState() }
+    LaunchedEffect(hub) {
+        hub.messages.collect { snackbar.showSnackbar(it, duration = SnackbarDuration.Short) }
+    }
+    val back: () -> Unit = { nav.navigateUp() }
+    val direction = if (LocalLayoutDirection.current == LayoutDirection.Rtl) -1 else 1
+    Box(modifier = Modifier.fillMaxSize().background(MiuixTheme.colorScheme.surface)) {
+        NavHost(
+            navController = nav,
+            startDestination = "index",
+            enterTransition = { slideInHorizontally(tween(300)) { direction * it } },
+            exitTransition = { slideOutHorizontally(tween(300)) { -direction * it / 4 } + fadeOut(tween(300)) },
+            popEnterTransition = { slideInHorizontally(tween(270)) { -direction * it / 4 } + fadeIn(tween(270)) },
+            popExitTransition = { slideOutHorizontally(tween(270)) { direction * it } },
+        ) {
+            composable("index") { MainScaffold(nav, hub, snackbar) }
+            composable("appearance") { Detail("主题设置", back) { AppearancePage() } }
+            composable("about") { Detail("关于", back) { AboutPage(nav) } }
+            composable("changelog") { ChangelogPage(onBack = back) }
+            composable("video_stream") { VideoStreamPage(nav) }
+            composable("transfer") { Detail("备份与分享", back) { TransferPage(hub) } }
+            composable("alerts") { Detail("告警规则", back) { AlertsPage(hub, null) } }
+            composable("alerts/{id}") { entry ->
+                Detail("数据点告警", back) { AlertsPage(hub, entry.arguments?.getString("id")) }
+            }
+            composable("history/{id}") { entry ->
+                Detail("历史记录", back) { HistoryPage(hub, requireNotNull(entry.arguments?.getString("id"))) }
+            }
+        }
+        // NavHost owns gesture progress and cancellation. Only intercept completed backs when preview is off.
+        BackHandler(enabled = !LocalAppearance.current.predictiveBack && nav.previousBackStackEntry != null, onBack = back)
+        if (destination?.destination?.route != "index") {
+            SnackbarHost(snackbar, modifier = Modifier.align(Alignment.BottomCenter).safeDrawingPadding())
+        }
+    }
+}
+
+@Composable
+private fun Detail(
+    title: String,
+    onBack: () -> Unit,
+    content: @Composable () -> Unit,
+) {
+    Scaffold(topBar = { AppTopBar(title, onBack) }) { padding ->
+        Box(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding), contentAlignment = Alignment.TopCenter) {
+            Box(Modifier.widthIn(max = 760.dp).fillMaxSize()) { content() }
         }
     }
 }

@@ -1,72 +1,46 @@
 package compose.iot.ui.components
 
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.size
-import androidx.compose.material3.Button
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Text
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.dp
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
+import compose.iot.core.Command
+import compose.iot.ui.design.AppButton
+import compose.iot.ui.design.AppTextField
+import top.yukonga.miuix.kmp.basic.ButtonDefaults
+import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.theme.MiuixTheme
 
-/**
- * 文本输入控制卡片内容
- *
- * 用户输入文本并点击发送，发送成功后清空输入框。
- *
- * @param onSend 发送文本时的回调，提供 onComplete 和 onError 回调
- */
 @Composable
 fun InputCardContent(
-    onSend: (text: String, onComplete: () -> Unit, onError: (String) -> Unit) -> Unit,
+    enabled: Boolean,
+    command: Command?,
+    onSend: (String) -> Unit,
 ) {
-    var inputValue by remember { mutableStateOf("") }
-    var isLoading by remember { mutableStateOf(false) }
-    val scope = rememberCoroutineScope()
-
-    fun finish(clearInput: Boolean) {
-        scope.launch {
-            delay(1000)
-            isLoading = false
-            if (clearInput) inputValue = ""
+    var text by rememberSaveable { mutableStateOf("") }
+    var submitted by rememberSaveable { mutableStateOf<String?>(null) }
+    LaunchedEffect(command) {
+        if (command == Command.SENT || command == Command.CONFIRMED) {
+            if (submitted == text) text = ""
+            submitted = null
+        } else if (command == Command.FAILED || command == Command.TIMEOUT) {
+            submitted = null
         }
     }
-
-    Column(
+    AppTextField(
+        value = text,
+        onValueChange = { text = it },
+        label = "发送内容",
         modifier = Modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        OutlinedTextField(
-            value = inputValue,
-            onValueChange = { inputValue = it },
-            label = { Text("发送内容") },
-            modifier = Modifier.fillMaxWidth(),
-            enabled = !isLoading,
-            singleLine = true,
-        )
-        Button(
-            onClick = {
-                isLoading = true
-                onSend(inputValue, { finish(clearInput = true) }, { finish(clearInput = false) })
-            },
-            modifier = Modifier.fillMaxWidth(),
-            enabled = inputValue.isNotBlank() && !isLoading,
-        ) {
-            if (isLoading) {
-                CircularProgressIndicator(modifier = Modifier.size(24.dp))
-            } else {
-                Text("发送")
-            }
-        }
-    }
+        singleLine = true,
+    )
+    AppButton(
+        onClick = {
+            submitted = text
+            onSend(text)
+        },
+        enabled = enabled && text.isNotBlank() && command != Command.SENDING,
+        modifier = Modifier.fillMaxWidth(),
+        colors = ButtonDefaults.buttonColorsPrimary(),
+    ) { Text("发送", style = MiuixTheme.textStyles.button) }
 }

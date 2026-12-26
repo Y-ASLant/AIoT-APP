@@ -1,47 +1,47 @@
 package compose.iot
 
 import android.app.Application
+import compose.iot.core.AppHub
+import compose.iot.core.alerts.Alerts
+import compose.iot.core.transport.Connections
 import compose.iot.data.preferences.PreferencesManager
-import compose.iot.mqtt.MqttManager
+import compose.iot.data.room.AndroidStore
+import compose.iot.ui.theme.page.video.VideoSettings
+import compose.iot.widget.Widgets
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import timber.log.Timber
 
-/**
- * Application 级单例容器
- *
- * 提供全局共享的 MqttManager 和 PreferencesManager 实例，
- * 替代手动在 Activity/Composable 中创建和传递依赖。
- */
 class AiotApp : Application() {
-    lateinit var mqttManager: MqttManager
+    private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    lateinit var hub: AppHub
         private set
-
     lateinit var preferencesManager: PreferencesManager
         private set
-
-    lateinit var appDatabase: compose.iot.data.room.AppDatabase
+    lateinit var video: VideoSettings
         private set
 
     override fun onCreate() {
         super.onCreate()
-
-        // 仅在 Debug 构建时植入日志树
-        if (BuildConfig.DEBUG) {
-            Timber.plant(Timber.DebugTree())
-        }
-
-        // 初始化全局单例
-        // 初始化全局单例
-        mqttManager = MqttManager()
+        if (BuildConfig.DEBUG) Timber.plant(Timber.DebugTree())
         preferencesManager = PreferencesManager(this)
-        appDatabase = compose.iot.data.room.AppDatabase.getDatabase(this)
+        AppState.appKeepAlive.value = preferencesManager.appKeepAlive
+        AppState.keepScreenOn.value = preferencesManager.keepScreenOn
 
-        // 检查是否需要自动连接 MQTT
-        if (preferencesManager.mqttAutoConnect) {
-            val serverUri = "tcp://${preferencesManager.mqttServerIp}:${preferencesManager.mqttServerPort}"
-            mqttManager.setServerUri(serverUri)
-            mqttManager.setClientId(preferencesManager.mqttClientId)
-            mqttManager.setUsername(preferencesManager.mqttUsername)
-            mqttManager.setPassword(preferencesManager.mqttPassword)
+        val store = AndroidStore(this)
+        video = VideoSettings(store)
+        hub =
+            AppHub(appScope, store) { events ->
+                Connections(appScope, events).apply { watchNetwork(this@AiotApp) }
+            }
+        hub.start { video.load(this@AiotApp) }
+        appScope.launch {
+            hub.ready.first { it }
+            Alerts(this@AiotApp, hub, appScope).start()
+            Widgets(this@AiotApp, hub, appScope).start()
         }
     }
 }

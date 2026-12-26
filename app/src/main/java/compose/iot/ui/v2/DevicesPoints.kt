@@ -1,0 +1,321 @@
+package compose.iot.ui.v2
+
+import androidx.compose.foundation.layout.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import compose.iot.core.*
+import compose.iot.ui.components.ConnectionSwitchCard
+import compose.iot.ui.components.ControlPicker
+import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.theme.MiuixTheme
+
+private val displayControls = listOf(Control.VALUE, Control.GAUGE, Control.BATTERY, Control.PROGRESS, Control.INDICATOR, Control.LOG, Control.CHART)
+private val mqttControls = listOf(Control.SWITCH, Control.SLIDER, Control.BUTTON, Control.INPUT, Control.RGB, Control.SELECT, Control.JOYSTICK, Control.DIRECTION)
+
+private val Point.commandDomain get() = commandTopic.ifEmpty { topic }.substringBefore('.')
+
+private fun Point.haControls(): List<Control> =
+    when (commandDomain) {
+        "switch", "input_boolean", "automation", "script", "siren", "humidifier", "cover", "lock" -> listOf(Control.SWITCH)
+        "light" -> if (path == "state" || path == "$.state") listOf(Control.SWITCH, Control.RGB) else listOf(Control.SLIDER, Control.INPUT)
+        "fan" -> if (path == "state" || path == "$.state") listOf(Control.SWITCH) else listOf(Control.SLIDER, Control.INPUT)
+        "number", "input_number" -> listOf(Control.SLIDER, Control.INPUT)
+        "button", "input_button" -> listOf(Control.BUTTON)
+        "text", "input_text" -> listOf(Control.INPUT)
+        "select", "input_select" -> listOf(Control.SELECT, Control.INPUT)
+        else -> emptyList()
+    }
+
+internal fun Point.withHaDefaults(): Point {
+    val (on, off) =
+        when (commandDomain) {
+            "cover" -> "open" to "closed"
+            "lock" -> "locked" to "unlocked"
+            else -> "on" to "off"
+        }
+    return copy(onValue = on, offValue = off, buttonValue = "press", writable = haControls().isNotEmpty())
+}
+
+internal fun Point.controls(protocol: Protocol): List<Control> {
+    if (!writable) return displayControls
+    val controls =
+        when (protocol) {
+            Protocol.HA -> haControls()
+            Protocol.MQTT -> mqttControls
+        }
+    return controls.filterNot { it == Control.SELECT && options.isEmpty() } + displayControls
+}
+
+internal fun Workspace.addDeviceTiles(
+    boardId: String?,
+    tiles: List<Tile>,
+): Workspace = if (boardId == null) this else copy(boards = boards.map { if (it.id == boardId) it.copy(tiles = it.tiles + tiles) else it })
+
+@Composable
+internal fun TargetBoard(
+    boards: List<Board>,
+    boardId: String?,
+    select: (String?) -> Unit,
+) {
+    val labels = remember(boards) { boards.map { it.name } + "仅创建数据点" }
+    DeviceChoice("仪表盘", boards.find { it.id == boardId }?.name ?: labels.last(), labels) { select(boards.getOrNull(it)?.id) }
+}
+
+@Composable
+internal fun PointTileForm(
+    hub: Hub,
+    workspace: Workspace,
+    point: Point,
+    close: () -> Unit,
+) {
+    val controls = remember(point) { point.controls(workspace.sourceFor(point)!!.protocol) }
+    var control by remember { mutableStateOf(controls.first()) }
+    var board by remember { mutableStateOf(workspace.boards.first()) }
+    DevicesForm(
+        title = "添加到仪表盘",
+        close = close,
+        error = null,
+        action = "添加",
+        save = {
+            val tile = Tile(pointId = point.id, control = control)
+            hub.edit { it.addDeviceTiles(board.id, listOf(tile)) }
+            close()
+        },
+    ) {
+        Text(point.name, style = MiuixTheme.textStyles.headline2)
+        val boards = remember(workspace.boards) { workspace.boards.map { it.name } }
+        DeviceChoice("仪表盘", board.name, boards) { board = workspace.boards[it] }
+        ControlPicker(controls, control) { control = it }
+        if (!point.writable) DeviceHint("当前为只读数据点，可在数据点设置中启用控制。")
+    }
+}
+
+// Keep partial input (such as a minus sign) until it is a valid number. Never save a fallback value.
+private data class PointNumbers(
+    val scale: String,
+    val offset: String,
+    val precision: String,
+    val min: String,
+    val max: String,
+    val step: String,
+    val stale: String,
+) {
+    constructor(point: Point) : this(
+        point.scale.toString(),
+        point.offset.toString(),
+        point.precision.toString(),
+        point.min.toString(),
+        point.max.toString(),
+        point.step.toString(),
+        point.staleSeconds.toString(),
+    )
+
+    fun applyTo(point: Point): Point? {
+        return point.copy(
+            scale = scale.toDoubleOrNull() ?: return null,
+            offset = offset.toDoubleOrNull() ?: return null,
+            precision = precision.toIntOrNull() ?: return null,
+            min = min.toFloatOrNull() ?: return null,
+            max = max.toFloatOrNull() ?: return null,
+            step = step.toFloatOrNull() ?: return null,
+            staleSeconds = stale.toIntOrNull() ?: return null,
+        )
+    }
+}
+
+@Composable
+private fun NumberFields(
+    values: PointNumbers,
+    set: (PointNumbers) -> Unit,
+) {
+    DeviceHint("显示值 = 原值 × 倍率 + 偏移量。精度为 -1 时不指定小数位数。")
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        DeviceField("倍率", values.scale, { set(values.copy(scale = it)) }, KeyboardType.Decimal, modifier = Modifier.weight(1f))
+        DeviceField("偏移量", values.offset, { set(values.copy(offset = it)) }, KeyboardType.Decimal, modifier = Modifier.weight(1f))
+    }
+    DeviceField("小数位数（-1 至 10）", values.precision, { set(values.copy(precision = it)) }, KeyboardType.Number)
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        DeviceField("最小值", values.min, { set(values.copy(min = it)) }, KeyboardType.Decimal, modifier = Modifier.weight(1f))
+        DeviceField("最大值", values.max, { set(values.copy(max = it)) }, KeyboardType.Decimal, modifier = Modifier.weight(1f))
+    }
+    DeviceField("步长", values.step, { set(values.copy(step = it)) }, KeyboardType.Decimal)
+    DeviceField("数据过期时间（秒）", values.stale, { set(values.copy(stale = it)) }, KeyboardType.Number)
+}
+
+@Composable
+private fun CommandFields(
+    point: Point,
+    protocol: Protocol,
+    update: (Point) -> Unit,
+) {
+    if (protocol == Protocol.MQTT) {
+        DeviceField("指令主题（留空使用状态主题）", point.commandTopic, { update(point.copy(commandTopic = it)) }, placeholder = "greenhouse/set")
+        DeviceField("指令 JSON 字段（留空发送纯文本）", point.commandField, { update(point.copy(commandField = it)) }, placeholder = "light")
+        if (point.commandField.isNotEmpty()) {
+            val types = remember { JsonValueType.entries.map { it.label } }
+            DeviceChoice("JSON 值类型", point.commandType.label, types) { index ->
+                val type = JsonValueType.entries[index]
+                update(
+                    if (type == JsonValueType.BOOLEAN) {
+                        point.copy(commandType = type, onValue = "true", offValue = "false", buttonValue = "true")
+                    } else {
+                        point.copy(commandType = type)
+                    },
+                )
+            }
+        }
+    } else {
+        DeviceField("控制实体 ID（留空使用状态实体）", point.commandTopic, { command ->
+            val updated = point.copy(commandTopic = command.trim())
+            update(if (updated.commandDomain == point.commandDomain) updated else updated.withHaDefaults().copy(writable = true))
+        })
+        DeviceHint("通过 Home Assistant 服务控制该实体。开关值和点动值需与实体服务匹配。")
+    }
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        DeviceField("开启值", point.onValue, { update(point.copy(onValue = it)) }, modifier = Modifier.weight(1f))
+        DeviceField("关闭值", point.offValue, { update(point.copy(offValue = it)) }, modifier = Modifier.weight(1f))
+    }
+    DeviceField("点动按钮值", point.buttonValue, { update(point.copy(buttonValue = it)) }, multiline = true)
+}
+
+internal const val sampleLimit = 32768
+
+private data class Preview(
+    val result: String? = null,
+    val error: String? = null,
+)
+
+private fun preview(
+    point: Point?,
+    sample: String,
+): Preview =
+    when {
+        sample.isEmpty() -> {
+            Preview()
+        }
+
+        sample.length > sampleLimit -> {
+            Preview(error = "样本过长，请截取不超过 $sampleLimit 个字符。")
+        }
+
+        point == null -> {
+            Preview(error = "请先填写有效的数值设置。")
+        }
+
+        else -> {
+            try {
+                Preview(result = readValue(point, sample) + point.unit)
+            } catch (error: IllegalArgumentException) {
+                Preview(error = error.message ?: "无法解析样本，请检查取值方式。")
+            }
+        }
+    }
+
+@Composable
+internal fun PointForm(
+    hub: Hub,
+    workspace: Workspace,
+    initial: Point,
+    protocol: Protocol,
+    close: () -> Unit,
+) {
+    val editing = workspace.points.any { it.id == initial.id }
+    val ha = protocol == Protocol.HA
+    var draft by remember { mutableStateOf(initial) }
+    var numbers by remember { mutableStateOf(PointNumbers(initial)) }
+    var options by remember { mutableStateOf(initial.options.joinToString("\n")) }
+    var sample by remember { mutableStateOf("") }
+    var boardId by remember { mutableStateOf<String?>(workspace.boards.first().id) }
+    val point =
+        remember(draft, numbers, options) {
+            numbers.applyTo(
+                draft.copy(
+                    name = draft.name.trim(),
+                    topic = if (ha) draft.topic.trim() else draft.topic,
+                    options =
+                        options
+                            .lineSequence()
+                            .filter { it.isNotBlank() }
+                            .distinct()
+                            .toList(),
+                ),
+            )
+        }
+    val parsed = remember(point, sample) { preview(point, sample) }
+    val error =
+        when {
+            point == null -> "请检查倍率、偏移、精度、范围、步长和过期时间的数字格式。"
+            ha && !validEntityId(point.topic) -> "请输入小写的实体 ID，例如 sensor.temperature。"
+            ha && point.writable && point.commandTopic.isNotEmpty() && !validEntityId(point.commandTopic) -> "请输入有效的控制实体 ID。"
+            ha && point.writable && point.haControls().isEmpty() -> "此实体不支持控制，请指定控制实体或改为只读。"
+            protocol == Protocol.MQTT && !validTopic(point.topic) -> "状态主题不能为空或包含通配符。"
+            point.writable && point.onValue == point.offValue -> "开启值与关闭值不能相同。"
+            else -> validatePoint(point) ?: parsed.error
+        }
+    val controls = remember(point, protocol) { (point ?: draft).controls(protocol) }
+    var control by remember(controls) { mutableStateOf(controls.first()) }
+    DevicesForm(
+        title = if (editing) "编辑数据点" else "添加数据点",
+        close = close,
+        error = error,
+        save = {
+            if (point != null) {
+                hub.edit { old ->
+                    if (editing) {
+                        old.copy(points = old.points.map { if (it.id == point.id) point else it })
+                    } else {
+                        val next = old.copy(points = old.points + point)
+                        if (boardId == null) next else next.addDeviceTiles(boardId, listOf(Tile(pointId = point.id, control = control)))
+                    }
+                }
+                close()
+            }
+        },
+    ) {
+        DeviceField("数据点名称", draft.name, { draft = draft.copy(name = it) }, placeholder = "例如：温度")
+        DeviceField(
+            if (ha) "HA 实体 ID" else "状态主题（订阅 Topic）",
+            draft.topic,
+            { topic ->
+                val updated = draft.copy(topic = topic)
+                draft =
+                    if (ha && updated.commandDomain != draft.commandDomain) {
+                        updated.withHaDefaults().copy(writable = draft.writable)
+                    } else {
+                        updated
+                    }
+            },
+            placeholder = if (ha) "sensor.temperature" else "greenhouse/state",
+        )
+        DeviceField("状态字段或 JSONPath", draft.path, { draft = draft.copy(path = it) })
+        DeviceHint(if (ha) "通常为 state；亮度用 $.attributes.brightness（0–255），风扇转速用 $.attributes.percentage（0–100）。" else "留空读取纯文本；填写 temperature 读取字段，或用 $.data[0].temperature 读取嵌套值。")
+        DeviceField("单位（可选）", draft.unit, { draft = draft.copy(unit = it) }, placeholder = "°C")
+        NumberFields(numbers) { numbers = it }
+        DeviceField("样本预览（可选，不保存）", sample, { sample = it }, multiline = true, placeholder = if (ha) "{\"state\":\"26.5\"}" else "{\"temperature\":26.5}")
+        parsed.result?.let {
+            Text(
+                "预览：$it",
+                style = MiuixTheme.textStyles.headline2,
+                color = MiuixTheme.colorScheme.primary,
+                maxLines = 6,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        parsed.error?.let { DeviceHint("预览失败：$it 请修正或清空样本。", error = true) }
+        ConnectionSwitchCard("允许控制", "开启后可绑定开关、按钮等控件，实际状态以设备回报为准。", draft.writable) {
+            draft = draft.copy(writable = it)
+        }
+        if (draft.writable) {
+            CommandFields(draft, protocol) { draft = it }
+            DeviceField("下拉选项（每行一个值）", options, { options = it }, multiline = true)
+        }
+        ConnectionSwitchCard("启用数据点", "停用后暂停更新和控制。", draft.enabled) { draft = draft.copy(enabled = it) }
+        if (!editing) {
+            TargetBoard(workspace.boards, boardId) { boardId = it }
+            if (boardId != null) ControlPicker(controls, control) { control = it }
+        }
+    }
+}
