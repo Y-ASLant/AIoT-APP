@@ -26,11 +26,11 @@ internal fun SectionHeading(
     title: String,
     modifier: Modifier = Modifier,
 ) {
-    Text(
-        title,
-        modifier = modifier.padding(start = 2.dp, top = 6.dp).semantics { heading() },
-        style = MiuixTheme.textStyles.headline2,
-        color = MiuixTheme.colorScheme.onSurface,
+    SmallTitle(
+        text = title,
+        modifier = modifier.semantics { heading() },
+        insideMargin = PaddingValues(start = 2.dp, top = 6.dp),
+        textColor = MiuixTheme.colorScheme.onSurface,
     )
 }
 

@@ -7,6 +7,7 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -26,6 +27,7 @@ import compose.iot.ui.design.clipRowFeedback
 import top.yukonga.miuix.kmp.basic.*
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.extended.ChevronForward
+import top.yukonga.miuix.kmp.preference.WindowSpinnerPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 internal const val cleartextWarning = "明文连接可能泄露凭据或被篡改。建议使用 TLS 或 HTTPS。"
@@ -276,8 +278,23 @@ internal fun ServerForm(
                 GroupField(draft.group, { draft = draft.copy(group = it) }, groups)
                 if (mqtt) {
                     DeviceField("客户端 ID", draft.clientId, { draft = draft.copy(clientId = it) })
-                    val levels = remember { listOf("0 · 最多一次", "1 · 至少一次", "2 · 恰好一次") }
-                    DeviceChoice("QoS", levels.getOrNull(draft.qos) ?: draft.qos.toString(), levels) { draft = draft.copy(qos = it) }
+                    val focus = LocalFocusManager.current
+                    WindowSpinnerPreference(
+                        title = "QoS",
+                        items =
+                            remember {
+                                listOf(
+                                    DropdownItem(text = "0", summary = "最多一次"),
+                                    DropdownItem(text = "1", summary = "至少一次"),
+                                    DropdownItem(text = "2", summary = "恰好一次"),
+                                )
+                            },
+                        selectedIndex = draft.qos,
+                        modifier = Modifier.clipRowFeedback(),
+                        insideMargin = PaddingValues(vertical = 12.dp),
+                        onExpandedChange = { if (it) focus.clearFocus() },
+                        onSelectedIndexChange = { draft = draft.copy(qos = it) },
+                    )
                     DeviceToggle("保留消息（Retain）", draft.retain) { draft = draft.copy(retain = it) }
                     if (draft.retain) DeviceHint("新订阅者会收到最后一条指令。", error = true)
                     DeviceField("遗嘱主题（可选）", draft.willTopic, { draft = draft.copy(willTopic = it) })

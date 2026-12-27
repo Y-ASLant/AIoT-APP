@@ -6,7 +6,6 @@ import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.*
@@ -15,7 +14,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -28,9 +26,6 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalLayoutDirection
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -39,11 +34,10 @@ import compose.iot.ui.theme.LocalEffectsSupported
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
-import top.yukonga.miuix.kmp.basic.Icon
+import top.yukonga.miuix.kmp.basic.FloatingToolbar
 import top.yukonga.miuix.kmp.basic.NavigationBar
 import top.yukonga.miuix.kmp.basic.NavigationBarDefaults
 import top.yukonga.miuix.kmp.basic.NavigationBarItem
-import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.blur.LayerBackdrop
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import kotlin.math.abs
@@ -127,9 +121,12 @@ internal fun AppDock(
                 WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() > 0.dp -> 8.dp
                 else -> 28.dp
             }
-        val labelHeight = with(LocalDensity.current) { 14.sp.toDp() }
-        val maxSlot = maxOf(76.dp, with(LocalDensity.current) { 33.sp.toDp() } + 16.dp)
+        val labelSize = with(LocalDensity.current) { NavigationBarDefaults.LabelFontSize.toDp() }
+        val longestLabel = remember { Tab.entries.maxOf { it.label.length } }
+        val maxSlot = maxOf(76.dp, labelSize * longestLabel + 16.dp)
         val normalInk = colors.onSurface
+        // Only the moving lens applies the accent, including while it crosses between tabs.
+        val itemColors = NavigationBarDefaults.navigationBarItemColors(normalInk, normalInk)
         val accentInk = colors.primary.copy(alpha = if (source == null) 1f else .82f).compositeOver(normalInk)
         val idle = if (source != null) normalInk.copy(.10f) else colors.tertiaryContainer
         val edge =
@@ -148,97 +145,86 @@ internal fun AppDock(
             } else {
                 Modifier
             }
-        Box(
-            bottom
-                .padding(horizontal = if (preview) 12.dp else 20.dp)
-                .padding(bottom = gap)
-                .widthIn(max = maxSlot * Tab.entries.size + 8.dp)
-                .fillMaxWidth()
-                .height(maxOf(64.dp, 50.dp + labelHeight))
-                .shadow(
-                    9.dp,
-                    CircleShape,
-                    clip = false,
-                    ambientColor = Color.Black.copy(.24f),
-                    spotColor = Color.Black.copy(.24f),
-                ),
+        // FloatingNavigationBar forces a bottom gap even in previews, and its items are icon-only.
+        FloatingToolbar(
+            modifier =
+                bottom
+                    .padding(horizontal = if (preview) 12.dp else 20.dp)
+                    .padding(bottom = gap)
+                    .widthIn(max = maxSlot * Tab.entries.size + 8.dp)
+                    .fillMaxWidth(),
+            color = Color.Transparent,
+            outSidePadding = PaddingValues(0.dp),
         ) {
-            Box(
-                Modifier
-                    .matchParentSize()
-                    .dockSurface(source, CircleShape, tint, liquid) {
-                        val s = 1f + motion.pressure * (if (liquid) 16.dp else 5.dp).toPx() / size.width.coerceAtLeast(1f)
-                        scaleX = s
-                        scaleY = s
-                        translationX = 4.dp.toPx() * motion.translation * if (rtl) -1f else 1f
-                    }.then(edge),
-            )
-            Box(
-                Modifier
-                    .fillMaxSize()
-                    .padding(4.dp)
-                    .dockGestures(animator, rtl, current, select)
-                    .graphicsLayer { translationX = 4.dp.toPx() * motion.translation * if (rtl) -1f else 1f }
-                    .drawBehind {
-                        val p = if (liquid) motion.pressure.coerceIn(0f, 1f) else 0f
-                        if (p < 1f) drawCapsule(motion, liquid, rtl, idle.copy(alpha = idle.alpha * (1f - p)))
-                    },
-            ) {
-                if (liquid) {
-                    DockLens(
-                        source,
-                        motion,
-                        rtl,
-                        dark,
-                        tint,
-                        accentInk,
-                        Modifier.fillMaxHeight().fillMaxWidth(1f / Tab.entries.size).align(Alignment.CenterStart),
-                    )
-                }
-                // Recolor the existing glyphs inside the animated lens, without a second
-                // icon/text tree or duplicate accessibility nodes. Isolate the mask from the scene.
-                Row(
+            BoxWithConstraints(Modifier.fillMaxWidth()) {
+                // The native labels wrap on narrow screens at large font scales. Reserve space
+                // for the longest CJK label without shrinking the user's text.
+                val slotWidth = (maxWidth - 8.dp) / Tab.entries.size
+                val charsPerLine = (slotWidth / labelSize).toInt().coerceAtLeast(1)
+                val extraLines = (longestLabel - 1) / charsPerLine
+                val labelHeight =
+                    with(LocalDensity.current) {
+                        val lineHeight = MiuixTheme.textStyles.main.lineHeight
+                        14.sp.toDp() + (if (lineHeight.isSp) lineHeight else 14.sp).toDp() * extraLines
+                    }
+                Box(
                     Modifier
-                        .fillMaxSize()
-                        .selectableGroup()
-                        .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
-                        .drawWithContent {
-                            drawContent()
-                            drawCapsule(motion, liquid, rtl, accentInk, BlendMode.SrcAtop)
+                        .matchParentSize()
+                        .dockSurface(source, CircleShape, tint, liquid) {
+                            val s = 1f + motion.pressure * (if (liquid) 16.dp else 5.dp).toPx() / size.width.coerceAtLeast(1f)
+                            scaleX = s
+                            scaleY = s
+                            translationX = 4.dp.toPx() * motion.translation * if (rtl) -1f else 1f
+                        }.then(edge),
+                )
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .height(maxOf(64.dp, 50.dp + labelHeight))
+                        .padding(4.dp)
+                        .dockGestures(animator, rtl, current, select)
+                        .graphicsLayer { translationX = 4.dp.toPx() * motion.translation * if (rtl) -1f else 1f }
+                        .drawBehind {
+                            val p = if (liquid) motion.pressure.coerceIn(0f, 1f) else 0f
+                            if (p < 1f) drawCapsule(motion, liquid, rtl, idle.copy(alpha = idle.alpha * (1f - p)))
                         },
                 ) {
-                    Tab.entries.forEach { tab ->
-                        Column(
-                            Modifier
-                                .weight(1f)
-                                .fillMaxHeight()
-                                // The moving lens provides feedback; the tint mask would also color a ripple.
-                                .selectable(
-                                    selected = selected == tab,
-                                    interactionSource = null,
-                                    indication = null,
-                                    role = Role.Tab,
-                                    onClick = { select.value(tab) },
-                                ).graphicsLayer {
-                                    val overlap = (1f - abs(motion.position - tab.ordinal)).coerceAtLeast(0f)
-                                    val s = 1f + overlap * motion.pressure * if (liquid) .20f else .055f
-                                    scaleX = s
-                                    scaleY = s
-                                },
-                            verticalArrangement = Arrangement.spacedBy(1.dp, Alignment.CenterVertically),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                        ) {
-                            Icon(tab.icon, contentDescription = null, modifier = Modifier.size(24.dp), tint = normalInk)
-                            Text(
-                                tab.label,
-                                color = normalInk,
-                                style = MiuixTheme.textStyles.footnote2,
-                                fontSize = 11.sp,
-                                lineHeight = 14.sp,
-                                maxLines = 1,
-                                softWrap = false,
-                                overflow = TextOverflow.Ellipsis,
-                                fontWeight = FontWeight.Medium,
+                    if (liquid) {
+                        DockLens(
+                            source,
+                            motion,
+                            rtl,
+                            dark,
+                            tint,
+                            accentInk,
+                            Modifier.fillMaxHeight().fillMaxWidth(1f / Tab.entries.size).align(Alignment.CenterStart),
+                        )
+                    }
+                    // Isolate the glyph mask from the scene and keep one accessible node per tab.
+                    Row(
+                        Modifier
+                            .fillMaxSize()
+                            .selectableGroup()
+                            .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+                            .drawWithContent {
+                                drawContent()
+                                drawCapsule(motion, liquid, rtl, accentInk, BlendMode.SrcAtop)
+                            },
+                    ) {
+                        Tab.entries.forEach { tab ->
+                            NavigationBarItem(
+                                selected = selected == tab,
+                                onClick = { select.value(tab) },
+                                icon = tab.icon,
+                                label = tab.label,
+                                colors = itemColors,
+                                modifier =
+                                    Modifier.fillMaxHeight().graphicsLayer {
+                                        val overlap = (1f - abs(motion.position - tab.ordinal)).coerceAtLeast(0f)
+                                        val s = 1f + overlap * motion.pressure * if (liquid) .20f else .055f
+                                        scaleX = s
+                                        scaleY = s
+                                    },
                             )
                         }
                     }

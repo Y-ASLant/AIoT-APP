@@ -4,16 +4,27 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.progressBarRangeInfo
+import androidx.compose.ui.semantics.setProgress
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewmodel.compose.viewModel
 import compose.iot.core.*
+import compose.iot.ui.components.ActionDialog
 import compose.iot.ui.components.ControlPicker
+import compose.iot.ui.design.AppArrowPreference
 import top.yukonga.miuix.kmp.basic.HorizontalDivider
+import top.yukonga.miuix.kmp.basic.NumberPicker
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
+import kotlin.math.roundToInt
 
 private val displayControls = listOf(Control.VALUE, Control.GAUGE, Control.BATTERY, Control.PROGRESS, Control.INDICATOR, Control.LOG, Control.CHART)
 private val mqttControls = listOf(Control.SWITCH, Control.SLIDER, Control.BUTTON, Control.INPUT, Control.RGB, Control.SELECT, Control.JOYSTICK, Control.DIRECTION)
@@ -103,7 +114,7 @@ internal fun PointTileForm(
 private data class PointNumbers(
     val scale: String,
     val offset: String,
-    val precision: String,
+    val precision: Int,
     val min: String,
     val max: String,
     val step: String,
@@ -112,7 +123,7 @@ private data class PointNumbers(
     constructor(point: Point) : this(
         point.scale.toString(),
         point.offset.toString(),
-        point.precision.toString(),
+        point.precision,
         point.min.toString(),
         point.max.toString(),
         point.step.toString(),
@@ -123,11 +134,59 @@ private data class PointNumbers(
         return point.copy(
             scale = scale.toDoubleOrNull() ?: return null,
             offset = offset.toDoubleOrNull() ?: return null,
-            precision = precision.toIntOrNull() ?: return null,
+            precision = precision,
             min = min.toFloatOrNull() ?: return null,
             max = max.toFloatOrNull() ?: return null,
             step = step.toFloatOrNull() ?: return null,
             staleSeconds = stale.toIntOrNull() ?: return null,
+        )
+    }
+}
+
+private fun precisionLabel(value: Int) = if (value == -1) "自动" else value.toString()
+
+@Composable
+private fun PrecisionPreference(
+    precision: Int,
+    onChange: (Int) -> Unit,
+) {
+    val focus = LocalFocusManager.current
+    var draft by rememberSaveable(precision) { mutableStateOf<Int?>(null) }
+    AppArrowPreference(
+        title = "小数位数",
+        insideMargin = PaddingValues(horizontal = 8.dp, vertical = 12.dp),
+        endActions = { Text(precisionLabel(precision), Modifier.padding(end = 8.dp), color = MiuixTheme.colorScheme.primary) },
+        onClick = {
+            focus.clearFocus()
+            draft = precision
+        },
+    )
+    val selected = draft ?: return
+    ActionDialog(
+        title = "小数位数",
+        onDismiss = { draft = null },
+        cancelText = "取消",
+        onConfirm = {
+            onChange(selected)
+            draft = null
+        },
+    ) {
+        NumberPicker(
+            value = selected,
+            onValueChange = { draft = it },
+            range = -1..10,
+            label = ::precisionLabel,
+            textStyle = MiuixTheme.textStyles.title3,
+            modifier =
+                Modifier.clearAndSetSemantics {
+                    contentDescription = "小数位数"
+                    stateDescription = precisionLabel(selected)
+                    progressBarRangeInfo = ProgressBarRangeInfo(selected.toFloat(), -1f..10f, 10)
+                    setProgress { value ->
+                        draft = value.roundToInt().coerceIn(-1, 10)
+                        true
+                    }
+                },
         )
     }
 }
@@ -141,7 +200,7 @@ private fun NumberFields(
         DeviceField("倍率", values.scale, { set(values.copy(scale = it)) }, KeyboardType.Decimal, modifier = Modifier.weight(1f))
         DeviceField("偏移量", values.offset, { set(values.copy(offset = it)) }, KeyboardType.Decimal, modifier = Modifier.weight(1f))
     }
-    DeviceField("小数位数（-1 自动）", values.precision, { set(values.copy(precision = it)) }, KeyboardType.Number)
+    PrecisionPreference(values.precision) { set(values.copy(precision = it)) }
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         DeviceField("最小值", values.min, { set(values.copy(min = it)) }, KeyboardType.Decimal, modifier = Modifier.weight(1f))
         DeviceField("最大值", values.max, { set(values.copy(max = it)) }, KeyboardType.Decimal, modifier = Modifier.weight(1f))

@@ -17,7 +17,6 @@ import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -26,8 +25,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import compose.iot.core.*
+import compose.iot.core.alerts.abnormal
 import compose.iot.ui.components.actuator
+import compose.iot.ui.design.AppButton
 import compose.iot.ui.design.AppCard
+import compose.iot.ui.design.AppIconAction
 import compose.iot.ui.design.AppTextButton
 import compose.iot.ui.design.StatusDot
 import compose.iot.ui.design.themeCardRadius
@@ -110,12 +112,17 @@ internal fun BoardGrid(
     val edge = with(LocalDensity.current) { 48.dp.toPx() }
     val columnWidth = with(LocalDensity.current) { maxOf(172.dp, 16.sp.toDp() * 10) }
     val bindings =
-        remember(workspace.points, workspace.devices, workspace.sources) {
+        remember(workspace.points, workspace.devices, workspace.sources, workspace.rules) {
             val devices = workspace.devices.associateBy { it.id }
             val sources = workspace.sources.associateBy { it.id }
+            val rules =
+                workspace.rules
+                    .asSequence()
+                    .filter { it.enabled }
+                    .groupBy { it.pointId }
             workspace.points.associate { point ->
                 val device = devices[point.deviceId]
-                point.id to Binding(point, device, device?.let { sources[it.sourceId] })
+                point.id to Binding(point, device, device?.let { sources[it.sourceId] }, rules[point.id].orEmpty())
             }
         }
     val now by hub.now.collectAsStateWithLifecycle()
@@ -297,9 +304,7 @@ private fun EditTileButton(
     title: String,
     onClick: () -> Unit,
 ) {
-    IconButton(onClick = onClick, modifier = Modifier.size(48.dp)) {
-        Icon(MiuixIcons.Edit, "编辑控件：$title", Modifier.size(20.dp), tint = MiuixTheme.colorScheme.onSurfaceVariantSummary)
-    }
+    AppIconAction("编辑控件：$title", MiuixIcons.Edit, onClick, Modifier.size(20.dp), tint = MiuixTheme.colorScheme.onSurfaceVariantSummary)
 }
 
 @Composable
@@ -309,18 +314,13 @@ private fun MoveTileButton(
     enabled: Boolean,
     onClick: () -> Unit,
 ) {
-    IconButton(
+    AppIconAction(
+        label = if (forward) "前移：$title" else "后移：$title",
+        icon = MiuixIcons.ChevronForward,
         onClick = onClick,
+        iconModifier = Modifier.size(20.dp).rotate(if (forward) -90f else 90f),
         enabled = enabled,
-        modifier = Modifier.size(48.dp).semantics { if (!enabled) disabled() },
-    ) {
-        Icon(
-            imageVector = MiuixIcons.ChevronForward,
-            modifier = Modifier.size(20.dp).rotate(if (forward) -90f else 90f),
-            contentDescription = if (forward) "前移：$title" else "后移：$title",
-            tint = if (enabled) MiuixTheme.colorScheme.onSurface else MiuixTheme.colorScheme.disabledOnSurface,
-        )
-    }
+    )
 }
 
 @Composable
@@ -358,6 +358,7 @@ private data class Binding(
     val point: Point,
     val device: Device?,
     val source: Source?,
+    val rules: List<Rule>,
 )
 
 @Composable
@@ -376,8 +377,9 @@ private fun BoundContent(
     onHistory: (String) -> Unit,
     onAlerts: (String) -> Unit,
 ) {
-    val (point, device, source) = binding
+    val (point, device, source, rules) = binding
     val available = source?.enabled == true && device?.enabled == true && point.enabled
+    val alertCount = if (available) rules.count { it.abnormal(point, reading, now) == true } else 0
     val connected = available && link == Link.CONNECTED
     val unsafeRetain =
         source?.protocol == Protocol.MQTT && source.retain &&
@@ -450,7 +452,7 @@ private fun BoundContent(
     HorizontalDivider(Modifier.padding(horizontal = 8.dp))
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         TileAction("历史", Modifier.weight(1f)) { onHistory(point.id) }
-        TileAction("告警", Modifier.weight(1f)) { onAlerts(point.id) }
+        TileAction("告警", Modifier.weight(1f), alertCount) { onAlerts(point.id) }
         EditTileButton(title, onEdit)
     }
 }
@@ -459,15 +461,19 @@ private fun BoundContent(
 private fun TileAction(
     label: String,
     modifier: Modifier,
+    count: Int = 0,
     onClick: () -> Unit,
 ) {
-    AppTextButton(
-        text = label,
+    AppButton(
         onClick = onClick,
         modifier = modifier,
-        minHeight = 48.dp,
         insideMargin = PaddingValues(0.dp),
-        textStyle = MiuixTheme.textStyles.body2,
-        colors = ButtonDefaults.textButtonColors(color = Color.Transparent, textColor = MiuixTheme.colorScheme.primary),
-    )
+        colors = ButtonDefaults.buttonColors(color = Color.Transparent, contentColor = MiuixTheme.colorScheme.primary),
+    ) {
+        Text(label, style = MiuixTheme.textStyles.body2)
+        if (count > 0) {
+            Spacer(Modifier.width(4.dp))
+            Badge { Text(if (count > 99) "99+" else count.toString()) }
+        }
+    }
 }

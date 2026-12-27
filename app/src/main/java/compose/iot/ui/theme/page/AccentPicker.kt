@@ -1,44 +1,36 @@
 // Adapted from Asphyxia-QAQ/Eclipse-Thermal-Android (Accent.kt) — GPL-3.0
 package compose.iot.ui.theme.page
 
-import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.indication
-import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawWithCache
-import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.setProgress
-import androidx.compose.ui.semantics.stateDescription
-import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import compose.iot.ui.components.ColorAdjustment
 import compose.iot.ui.components.LinkButton
 import compose.iot.ui.theme.LocalSystemAccent
 import compose.iot.ui.theme.accentColor
+import top.yukonga.miuix.kmp.basic.HsvHueSlider
 import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.Slider
-import top.yukonga.miuix.kmp.basic.SliderDefaults
+import top.yukonga.miuix.kmp.basic.RadioButton
+import top.yukonga.miuix.kmp.basic.RadioButtonDefaults
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.basic.Check
 import top.yukonga.miuix.kmp.icon.extended.Settings
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import kotlin.math.roundToInt
@@ -77,44 +69,20 @@ internal fun AccentPicker(
         Row(Modifier.fillMaxWidth().selectableGroup()) {
             accents.forEach { (value, name) ->
                 val active = hue == value
-                val interaction = remember { MutableInteractionSource() }
                 val swatch = remember(value, dark, system) { if (value < 0) system else accentColor(value, dark) }
-                Box(
-                    Modifier
-                        .weight(1f)
-                        .height(48.dp)
-                        .selectable(
-                            selected = active,
-                            role = Role.RadioButton,
-                            interactionSource = interaction,
-                            indication = null,
-                            onClick = {
-                                custom = false
-                                onSelect(value)
-                            },
-                        ).semantics { contentDescription = name },
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Box(
-                        Modifier
-                            .widthIn(max = 36.dp)
-                            .fillMaxWidth()
-                            .aspectRatio(1f)
-                            .clip(CircleShape)
-                            .indication(interaction, LocalIndication.current)
-                            .then(if (active) Modifier.border(2.dp, swatch, CircleShape) else Modifier)
-                            .padding(4.dp)
-                            .background(swatch, CircleShape),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        if (active || value < 0) {
-                            Icon(
-                                if (active) MiuixIcons.Basic.Check else MiuixIcons.Settings,
-                                contentDescription = null,
-                                modifier = Modifier.size(18.dp),
-                                tint = if (swatch.luminance() > .18f) Color.Black else Color.White,
-                            )
-                        }
+                val ink = if (swatch.luminance() > .18f) Color.Black else Color.White
+                Box(Modifier.weight(1f).height(48.dp), contentAlignment = Alignment.Center) {
+                    RadioButton(
+                        selected = active,
+                        onClick = {
+                            custom = false
+                            onSelect(value)
+                        },
+                        colors = RadioButtonDefaults.radioButtonColors(selectedColor = ink),
+                        modifier = Modifier.size(30.dp).background(swatch, CircleShape).semantics { contentDescription = name },
+                    )
+                    if (value < 0 && !active) {
+                        Icon(MiuixIcons.Settings, contentDescription = null, modifier = Modifier.size(18.dp), tint = ink)
                     }
                 }
             }
@@ -130,8 +98,8 @@ private fun HueSlider(
     dark: Boolean,
     onSelect: (Int) -> Unit,
 ) {
-    var draft by remember(hue, system) {
-        val initial =
+    val initial =
+        remember(hue, system) {
             if (hue >= 0) {
                 hue
             } else {
@@ -139,8 +107,10 @@ private fun HueSlider(
                 android.graphics.Color.colorToHSV(system.toArgb(), hsv)
                 hsv[0].roundToInt() % 360
             }
-        mutableIntStateOf(initial)
-    }
+        }
+    var pending by remember(initial) { mutableStateOf<Int?>(null) }
+    val select by rememberUpdatedState(onSelect)
+    val draft = pending ?: initial
     val preview = remember(draft, dark) { accentColor(draft, dark) }
     // Keep the track stationary as the degree readout changes from one to three digits.
     val readoutWidth =
@@ -153,40 +123,30 @@ private fun HueSlider(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Slider(
+        ColorAdjustment(
+            label = "自定义色相",
             value = draft.toFloat(),
-            valueRange = 0f..359f,
-            onValueChange = { draft = it.roundToInt() },
-            onValueChangeFinished = { onSelect(draft) },
-            colors =
-                SliderDefaults.sliderColors(
-                    foregroundColor = Color.Transparent,
-                    backgroundColor = Color.Transparent,
-                    thumbColor = Color.White,
-                ),
+            maximum = 359,
+            unit = "°",
+            onSet = { select(it.roundToInt()) },
             modifier =
-                Modifier
-                    .weight(1f)
-                    .semantics {
-                        contentDescription = "自定义色相"
-                        stateDescription = "$draft°"
-                        setProgress {
-                            draft = it.roundToInt().coerceIn(0, 359)
-                            onSelect(draft)
-                            true
+                Modifier.weight(1f).pointerInput(initial) {
+                    // HsvHueSlider has no finish callback. Save only after the drag.
+                    awaitEachGesture {
+                        awaitFirstDown(requireUnconsumed = false)
+                        while (awaitPointerEvent(PointerEventPass.Final).changes.any { it.pressed }) {
+                            // Observe without consuming the slider's drag or the page's scroll.
                         }
-                    }.drawWithCache {
-                        val radius = size.height / 2f
-                        val tones = (0..12).map { Color.hsl(it * 30f, .74f, .48f) }
-                        val rainbow =
-                            Brush.horizontalGradient(
-                                colors = if (layoutDirection == LayoutDirection.Rtl) tones.asReversed() else tones,
-                                startX = radius,
-                                endX = size.width - radius,
-                            )
-                        onDrawBehind { drawRoundRect(rainbow, cornerRadius = CornerRadius(radius)) }
-                    },
-        )
+                        pending?.let(select)
+                        pending = null
+                    }
+                },
+        ) {
+            HsvHueSlider(
+                currentHue = draft.toFloat(),
+                onHueChanged = { pending = (it * 360f).roundToInt().coerceAtMost(359) },
+            )
+        }
         Box(Modifier.size(24.dp).background(preview, CircleShape))
         Text(
             "$draft°",

@@ -3,7 +3,6 @@ package compose.iot.ui.v2
 import android.Manifest
 import android.app.Activity
 import android.content.ActivityNotFoundException
-import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.provider.Settings
@@ -27,7 +26,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.core.content.edit
 import androidx.core.net.toUri
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -37,6 +35,7 @@ import compose.iot.ui.components.ActionDialog
 import compose.iot.ui.components.ChoiceSheet
 import compose.iot.ui.design.*
 import compose.iot.ui.theme.LocalAppearance
+import compose.iot.ui.theme.LocalPreferences
 import kotlinx.serialization.Serializable
 import top.yukonga.miuix.kmp.basic.*
 import top.yukonga.miuix.kmp.icon.MiuixIcons
@@ -57,6 +56,7 @@ internal fun TransferPage(
 ) {
     val context = LocalContext.current
     val app = context.applicationContext
+    val preferences = LocalPreferences.current
     val session = viewModel { TransferSession(hub) }
     val config by hub.config.collectAsStateWithLifecycle()
     var importTab by rememberSaveable { mutableStateOf(importing) }
@@ -165,7 +165,7 @@ internal fun TransferPage(
 
             is TransferStep.Imported -> {
                 ImportResult(step, onDone = onBack) {
-                    app.getSharedPreferences("app_settings", Context.MODE_PRIVATE).edit { putString("selected_board_id", step.board.id) }
+                    preferences.selectBoard(step.board.id)
                     onOpenBoard()
                 }
             }

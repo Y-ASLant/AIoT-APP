@@ -28,32 +28,66 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 
 private val revision = MutableStateFlow(0L)
+private val bindingEdits = Mutex()
 private val day = DateTimeFormatter.ofPattern("MM-dd")
 internal const val CONTROL = "compose.iot.widget.CONTROL"
 private const val CHOOSE = "compose.iot.widget.CHOOSE"
 
 private fun Context.bindings() = getSharedPreferences("point_widgets", Context.MODE_PRIVATE)
 
-internal fun Context.widgetIds() =
+private fun Context.widgetIds() =
     AppWidgetManager
         .getInstance(this)
         .getAppWidgetIds(ComponentName(this, PointWidgetProvider::class.java))
 
-internal fun Context.boundPoint(id: Int) = bindings().getString(id.toString(), null)
+private fun Context.boundPoint(id: Int) = bindings().getString(id.toString(), null)
 
-internal fun Context.bindPoint(
+// A live widget without a selection is different from a removed widget.
+internal class WidgetBinding(
+    val pointId: String?,
+)
+
+internal suspend fun Context.widgetBinding(id: Int): WidgetBinding? =
+    withContext(Dispatchers.IO) {
+        if (id in widgetIds()) WidgetBinding(boundPoint(id)) else null
+    }
+
+internal suspend fun Context.bindPoint(
     id: Int,
     pointId: String,
-) {
-    bindings().edit().putString(id.toString(), pointId).apply()
-    revision.update { it + 1 }
+    hub: Hub,
+) = withContext(Dispatchers.IO) {
+    bindingEdits.withLock {
+        if (id in widgetIds() &&
+            hub.config.value.points
+                .any { it.id == pointId }
+        ) {
+            bindings().edit().putString(id.toString(), pointId).apply()
+            revision.update { it + 1 }
+        }
+    }
 }
+
+// Keep rebind/delete serialized with the final validation and return to the caller's dispatcher to send.
+internal suspend fun Context.sendIfBound(
+    id: Int,
+    pointId: String,
+    send: () -> Unit,
+): Boolean =
+    bindingEdits.withLock {
+        if (widgetBinding(id)?.pointId != pointId) return false
+        send()
+        true
+    }
 
 class PointWidgetProvider : AppWidgetProvider() {
     override fun onUpdate(
@@ -62,19 +96,14 @@ class PointWidgetProvider : AppWidgetProvider() {
         appWidgetIds: IntArray,
     ) {
         val hub = (context.applicationContext as AiotApp).hub
-        val pending = goAsync()
-        CoroutineScope(Dispatchers.IO).launch {
-            try {
-                // Keep a cold-start broadcast alive until the persisted workspace has loaded.
-                withTimeoutOrNull(7500) { hub.ready.first { it } }
-                for (id in appWidgetIds) {
-                    val card = hub.card(context.boundPoint(id))
-                    appWidgetManager.updateAppWidget(id, card.views(context, id, hub.now.value))
-                }
-                revision.update { it + 1 }
-            } finally {
-                pending.finish()
+        onWorker {
+            // Keep a cold-start broadcast alive until the persisted workspace has loaded.
+            withTimeoutOrNull(7500) { hub.ready.first { it } }
+            for (id in appWidgetIds) {
+                val card = hub.card(context.boundPoint(id))
+                appWidgetManager.updateAppWidget(id, card.views(context, id, hub.now.value))
             }
+            revision.update { it + 1 }
         }
     }
 
@@ -82,10 +111,25 @@ class PointWidgetProvider : AppWidgetProvider() {
         context: Context,
         appWidgetIds: IntArray,
     ) {
-        val edit = context.bindings().edit()
-        for (id in appWidgetIds) edit.remove(id.toString())
-        edit.apply()
-        revision.update { it + 1 }
+        onWorker {
+            bindingEdits.withLock {
+                val edit = context.bindings().edit()
+                for (id in appWidgetIds) edit.remove(id.toString())
+                edit.apply()
+                revision.update { it + 1 }
+            }
+        }
+    }
+
+    private fun onWorker(block: suspend () -> Unit) {
+        val pending = goAsync()
+        CoroutineScope(Dispatchers.IO).launch {
+            try {
+                block()
+            } finally {
+                pending.finish()
+            }
+        }
     }
 }
 

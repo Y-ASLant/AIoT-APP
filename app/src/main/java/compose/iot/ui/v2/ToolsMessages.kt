@@ -22,6 +22,7 @@ import compose.iot.ui.components.*
 import compose.iot.ui.design.AppButton
 import compose.iot.ui.design.AppCard
 import compose.iot.ui.design.AppSwitchPreference
+import compose.iot.ui.design.AppTabs
 import compose.iot.ui.design.AppTextField
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
@@ -71,11 +72,11 @@ internal fun PublishEditor(
                     minLines = 3,
                     maxLines = 8,
                 )
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    for (q in 0..2) {
-                        ChoicePill(label = "QoS $q", selected = draft.qos == q, onClick = { draft.qos = q })
-                    }
-                }
+                AppTabs(
+                    tabs = remember { listOf("QoS 0", "QoS 1", "QoS 2") },
+                    selectedTabIndex = draft.qos,
+                    onTabSelected = { draft.qos = it },
+                )
             }
             HorizontalDivider(Modifier.padding(horizontal = 16.dp))
             AppSwitchPreference(

@@ -4,11 +4,14 @@ import android.os.SystemClock
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.changedToUp
@@ -150,25 +153,29 @@ fun SliderCardContent(
 }
 
 @Composable
-internal fun ColorChannelSlider(
+internal fun ColorAdjustment(
     label: String,
-    value: Int,
-    onChange: (Int) -> Unit,
+    value: Float,
+    maximum: Int,
+    unit: String,
+    onSet: (Float) -> Unit,
+    modifier: Modifier = Modifier,
+    content: @Composable () -> Unit,
 ) {
-    Column(Modifier.fillMaxWidth()) {
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text(label, style = MiuixTheme.textStyles.body2, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
-            Text(value.toString(), style = MiuixTheme.textStyles.subtitle)
-        }
-        Slider(
-            value = value.toFloat(),
-            valueRange = 0f..255f,
-            modifier =
-                Modifier.padding(vertical = 10.dp).semantics {
-                    contentDescription = label
-                    progressBarRangeInfo = ProgressBarRangeInfo(value.toFloat(), 0f..255f, 254)
-                },
-            onValueChange = { onChange(it.roundToInt().coerceIn(0, 255)) },
-        )
-    }
+    // Miuix's HSV sliders handle dragging but do not expose progress actions.
+    Box(
+        modifier =
+            modifier.fillMaxWidth().heightIn(min = 48.dp).semantics {
+                contentDescription = label
+                stateDescription = "${value.roundToInt()}$unit"
+                val range = 0f..maximum.toFloat()
+                progressBarRangeInfo = ProgressBarRangeInfo(value, range, maximum - 1)
+                setProgress {
+                    if (!it.isFinite()) return@setProgress false
+                    onSet(it.coerceIn(range))
+                    true
+                }
+            },
+        contentAlignment = Alignment.Center,
+    ) { content() }
 }

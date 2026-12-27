@@ -2,4 +2,6 @@
 <resources>
     <color name="white">#FFFFFF</color>
     <color name="black">#000000</color>
+    <color name="monitor">#00766F</color>
+    <color name="alert">#C43F24</color>
 </resources>

@@ -2,7 +2,6 @@ package compose.iot.ui.components
 
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.verticalScroll
@@ -12,7 +11,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalWindowInfo
-import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.disabled
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
@@ -20,10 +21,12 @@ import compose.iot.ui.design.AppArrowPreference
 import compose.iot.ui.design.AppCard
 import compose.iot.ui.design.AppDialog
 import compose.iot.ui.design.AppRadioOption
+import compose.iot.ui.design.AppSearch
 import compose.iot.ui.design.AppSheet
 import compose.iot.ui.design.AppTextButton
-import compose.iot.ui.design.AppTextField
+import compose.iot.ui.design.clipRowFeedback
 import top.yukonga.miuix.kmp.basic.*
+import top.yukonga.miuix.kmp.preference.WindowDropdownPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 @Composable
@@ -48,26 +51,6 @@ internal fun LinkButton(
                 textColor = if (destructive) colors.error else colors.primary,
             ),
         textStyle = MiuixTheme.textStyles.body1,
-    )
-}
-
-@Composable
-internal fun ChoicePill(
-    label: String,
-    selected: Boolean,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-    enabled: Boolean = true,
-) {
-    AppTextButton(
-        text = label,
-        onClick = onClick,
-        modifier = modifier.semantics { this.selected = selected },
-        enabled = enabled,
-        cornerRadius = 10.dp,
-        insideMargin = PaddingValues(horizontal = 14.dp, vertical = 9.dp),
-        colors = if (selected) ButtonDefaults.textButtonColorsPrimary() else ButtonDefaults.textButtonColors(),
-        textStyle = MiuixTheme.textStyles.body2,
     )
 }
 
@@ -123,6 +106,8 @@ internal fun ActionDialog(
     }
 }
 
+private const val maxDropdownChoices = 8
+
 @Composable
 internal fun OptionPicker(
     label: String,
@@ -131,36 +116,69 @@ internal fun OptionPicker(
     framed: Boolean = true,
     onSelect: (Int) -> Unit,
 ) {
-    var expanded by rememberSaveable { mutableStateOf(false) }
+    OptionPicker(label, choices.indexOf(value), choices, framed, unmatchedValue = value, onSelect = onSelect)
+}
+
+@Composable
+internal fun OptionPicker(
+    label: String,
+    selectedIndex: Int,
+    choices: List<String>,
+    framed: Boolean = true,
+    unmatchedValue: String? = null,
+    onSelect: (Int) -> Unit,
+) {
     val focus = LocalFocusManager.current
+    val summary = (choices.getOrNull(selectedIndex) ?: unmatchedValue)?.takeIf { it.isNotBlank() }
+    val margin = PaddingValues(horizontal = 16.dp, vertical = 12.dp)
     val field: @Composable () -> Unit = {
-        AppArrowPreference(
-            title = label,
-            summary = value.takeIf { it.isNotBlank() },
-            insideMargin = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
-            enabled = choices.isNotEmpty(),
-            onClick = {
-                focus.clearFocus()
-                expanded = true
-            },
-        )
+        if (choices.size <= maxDropdownChoices) {
+            WindowDropdownPreference(
+                items = choices,
+                selectedIndex = selectedIndex,
+                title = label,
+                summary = summary,
+                showValue = false,
+                insideMargin = margin,
+                enabled = choices.isNotEmpty(),
+                modifier =
+                    Modifier.clipRowFeedback().semantics(mergeDescendants = true) {
+                        role = Role.DropdownList
+                        if (choices.isEmpty()) disabled()
+                    },
+                onExpandedChange = { if (it) focus.clearFocus() },
+                // A device command may intentionally resend the current value.
+                onSelectedIndexChange = onSelect,
+            )
+        } else {
+            var expanded by rememberSaveable { mutableStateOf(false) }
+            AppArrowPreference(
+                title = label,
+                summary = summary,
+                insideMargin = margin,
+                onClick = {
+                    focus.clearFocus()
+                    expanded = true
+                },
+            )
+            if (expanded) {
+                ChoiceSheet(
+                    title = label,
+                    choices = choices,
+                    selectedIndex = selectedIndex,
+                    onDismiss = { expanded = false },
+                    onSelect = {
+                        expanded = false
+                        onSelect(it)
+                    },
+                )
+            }
+        }
     }
     if (framed) {
         AppCard(Modifier.fillMaxWidth()) { field() }
     } else {
         field()
-    }
-    if (expanded) {
-        ChoiceSheet(
-            title = label,
-            choices = choices,
-            selectedIndex = choices.indexOf(value),
-            onDismiss = { expanded = false },
-            onSelect = {
-                expanded = false
-                onSelect(it)
-            },
-        )
     }
 }
 
@@ -175,12 +193,18 @@ internal fun ChoiceSheet(
     summary: ((Int) -> String)? = null,
     footer: @Composable () -> Unit = {},
 ) {
-    var query by rememberSaveable { mutableStateOf("") }
+    val searchable = choices.size > maxDropdownChoices
+    var query by rememberSaveable(searchable) { mutableStateOf("") }
+    val term = query.trim()
     val indices =
-        remember(choices, query, summary) {
-            val term = query.trim()
-            choices.indices.filter { term.isEmpty() || choices[it].contains(term, true) || summary?.invoke(it)?.contains(term, true) == true }
+        remember(choices, term, summary) {
+            if (term.isEmpty()) {
+                null
+            } else {
+                choices.indices.filter { choices[it].contains(term, true) || summary?.invoke(it)?.contains(term, true) == true }
+            }
         }
+    val count = indices?.size ?: choices.size
     AppSheet(
         title = title,
         onDismissRequest = onDismiss,
@@ -194,18 +218,11 @@ internal fun ChoiceSheet(
                 .padding(bottom = 12.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            if (choices.size > 8) {
-                AppTextField(
-                    value = query,
-                    onValueChange = { query = it },
-                    label = "搜索",
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-            }
+            if (searchable) AppSearch(query, { query = it }, "搜索")
             LazyColumn(Modifier.weight(1f, fill = false).selectableGroup()) {
-                if (indices.isEmpty()) item { Text("无匹配项", Modifier.padding(16.dp), color = MiuixTheme.colorScheme.onSurfaceVariantSummary) }
-                items(indices, key = { it }) { index ->
+                if (count == 0) item { Text("无匹配项", Modifier.padding(16.dp), color = MiuixTheme.colorScheme.onSurfaceVariantSummary) }
+                items(count, key = { indices?.get(it) ?: it }) { position ->
+                    val index = indices?.get(position) ?: position
                     AppRadioOption(
                         title = choices[index],
                         summary = summary?.invoke(index),

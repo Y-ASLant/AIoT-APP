@@ -26,6 +26,7 @@ import compose.iot.ui.components.*
 import compose.iot.ui.design.AppArrowPreference
 import compose.iot.ui.design.AppCard
 import compose.iot.ui.design.AppEntry
+import compose.iot.ui.design.AppSearch
 import compose.iot.ui.design.AppTabs
 import compose.iot.ui.design.AppTextField
 import compose.iot.ui.design.EntryIcon
@@ -50,6 +51,7 @@ private enum class Tool(
 
 private val toolTitles = Tool.entries.map { it.title }
 private val messageKinds = listOf("", "收到", "发送")
+private val messageKindTitles = messageKinds.map { it.ifEmpty { "全部" } }
 
 @Composable
 fun ToolsPage(
@@ -199,23 +201,23 @@ fun ToolsPage(
                             }
                             if (tool == Tool.MONITOR) {
                                 subscribed?.let { DeviceHint("额外订阅请求：$it") }
-                                SearchField("搜索 Topic 或内容", search) { search = it }
+                                AppSearch(search, { search = it }, "搜索 Topic 或内容")
                                 if (filtersOpen) {
                                     TopicFilter("本地 Topic（支持 +、#）", topic, { topic = it }, topicValid)
-                                    FlowRow(
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                                        itemVerticalAlignment = Alignment.CenterVertically,
-                                    ) {
-                                        messageKinds.forEach { choice ->
-                                            ChoicePill(label = choice.ifEmpty { "全部" }, selected = kind == choice, onClick = { kind = choice })
-                                        }
-                                        LinkButton("重置", onClick = {
+                                    AppTabs(
+                                        tabs = messageKindTitles,
+                                        selectedTabIndex = messageKinds.indexOf(kind),
+                                        onTabSelected = { kind = messageKinds[it] },
+                                    )
+                                    LinkButton(
+                                        "重置",
+                                        onClick = {
                                             topic = ""
                                             search = ""
                                             kind = ""
-                                        })
-                                    }
+                                        },
+                                        modifier = Modifier.align(Alignment.End),
+                                    )
                                 } else if (filtered) {
                                     val filter =
                                         when {
@@ -239,7 +241,7 @@ fun ToolsPage(
 
                 Tool.DIAGNOSTICS -> {
                     item(key = "diagnostics") {
-                        SearchField("搜索诊断记录", diagnosticSearch) { diagnosticSearch = it }
+                        AppSearch(diagnosticSearch, { diagnosticSearch = it }, "搜索诊断记录")
                     }
                 }
 
@@ -395,26 +397,6 @@ private fun Source.monitorAddress() =
         .authority
         .orEmpty()
         .substringAfterLast('@')
-
-@Composable
-private fun SearchField(
-    label: String,
-    value: String,
-    change: (String) -> Unit,
-) {
-    val clear: @Composable () -> Unit = {
-        IconButton(onClick = { change("") }, modifier = Modifier.size(48.dp)) { Icon(MiuixIcons.Close, "清空搜索") }
-    }
-    AppTextField(
-        value = value,
-        onValueChange = change,
-        label = label,
-        modifier = Modifier.fillMaxWidth(),
-        singleLine = true,
-        leadingIcon = { Icon(MiuixIcons.Search, null, Modifier.padding(start = 12.dp).size(20.dp)) },
-        trailingIcon = if (value.isEmpty()) null else clear,
-    )
-}
 
 @Composable
 private fun TopicFilter(

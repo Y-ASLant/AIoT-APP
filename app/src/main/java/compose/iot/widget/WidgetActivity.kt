@@ -10,8 +10,6 @@ import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -31,7 +29,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.lifecycleScope
 import compose.iot.AiotApp
 import compose.iot.MainActivity
 import compose.iot.core.Command
@@ -42,14 +42,16 @@ import compose.iot.core.Protocol
 import compose.iot.core.Workspace
 import compose.iot.core.commandLabel
 import compose.iot.core.readingStatus
-import compose.iot.ui.components.ChoicePill
 import compose.iot.ui.components.LinkButton
+import compose.iot.ui.components.OptionPicker
 import compose.iot.ui.design.AppButton
 import compose.iot.ui.design.AppCard
 import compose.iot.ui.design.AppRadioOption
+import compose.iot.ui.design.AppSearch
 import compose.iot.ui.design.AppTextField
 import compose.iot.ui.design.AppTopBar
 import compose.iot.ui.theme.AppTheme
+import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.CircularProgressIndicator
 import top.yukonga.miuix.kmp.basic.Surface
@@ -58,16 +60,35 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /** Only immutable, explicit widget intents enter this non-exported activity. Launching never sends. */
 class WidgetActivity : ComponentActivity() {
+    private var checking by mutableStateOf(false)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val id = intent.getIntExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, AppWidgetManager.INVALID_APPWIDGET_ID)
-        if (id !in widgetIds()) {
-            finish()
-            return
-        }
-        val hub = (application as AiotApp).hub
-        val bound = boundPoint(id)
         enableEdgeToEdge()
+        val id = intent.getIntExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, AppWidgetManager.INVALID_APPWIDGET_ID)
+        lifecycleScope.launch {
+            val binding = widgetBinding(id) ?: return@launch finish()
+            showWidget(id, binding.pointId)
+        }
+    }
+
+    private fun submit(action: suspend () -> Unit) {
+        if (checking || isFinishing) return
+        checking = true
+        lifecycleScope.launch {
+            try {
+                action()
+            } finally {
+                checking = false
+            }
+        }
+    }
+
+    private fun showWidget(
+        id: Int,
+        bound: String?,
+    ) {
+        val hub = (application as AiotApp).hub
         setContent {
             AppTheme {
                 Surface(Modifier.fillMaxSize()) {
@@ -90,23 +111,25 @@ class WidgetActivity : ComponentActivity() {
                             defaultWindowInsetsPadding = false,
                         )
                         if (control) {
-                            ControlPoint(hub, config, point) { value ->
-                                // A second launcher or a removed widget must not leave a live control behind.
-                                if (id in widgetIds() && boundPoint(id) == point.id && hub.config.value == config) {
-                                    hub.send(point.id, value)
-                                } else {
-                                    finish()
+                            ControlPoint(hub, config, point, checking) { value ->
+                                submit {
+                                    val valid =
+                                        sendIfBound(id, point.id) {
+                                            if (hub.config.value !== config) {
+                                                finish()
+                                            } else if (!isFinishing && lifecycle.currentState == Lifecycle.State.RESUMED) {
+                                                hub.send(point.id, value)
+                                            }
+                                        }
+                                    if (!valid) finish()
                                 }
                             }
                         } else {
                             PickPoint(config, bound) { selected ->
-                                if (id in widgetIds() &&
-                                    hub.config.value.points
-                                        .any { it.id == selected.id }
-                                ) {
-                                    bindPoint(id, selected.id)
+                                submit {
+                                    bindPoint(id, selected.id, hub)
+                                    finish()
                                 }
-                                finish()
                             }
                         }
                     }
@@ -150,16 +173,7 @@ class WidgetActivity : ComponentActivity() {
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             if (searchable) {
-                item {
-                    AppTextField(
-                        value = query,
-                        onValueChange = { query = it },
-                        modifier = Modifier.fillMaxWidth(),
-                        singleLine = true,
-                        label = "搜索数据点、设备或数据源",
-                        useLabelAsPlaceholder = true,
-                    )
-                }
+                item { AppSearch(query, { query = it }, "搜索数据点、设备或数据源") }
             }
             if (config.points.isEmpty()) {
                 item { Text("暂无数据点，请先添加设备。") }
@@ -182,6 +196,7 @@ class WidgetActivity : ComponentActivity() {
                         title = point.name,
                         summary = "${locations[point.deviceId].orEmpty()} · ${if (point.writable) "可控制" else "只读"}",
                         selected = point.id == bound,
+                        enabled = !checking,
                         onClick = { choose(point) },
                     )
                 }
@@ -195,12 +210,12 @@ private fun Workspace.location(point: Point): String {
     return listOfNotNull(sourceFor(point)?.name, device?.name).joinToString(" / ")
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ControlPoint(
     hub: Hub,
     config: Workspace,
     point: Point,
+    checking: Boolean,
     send: (String) -> Unit,
 ) {
     val links by hub.links.collectAsStateWithLifecycle()
@@ -233,14 +248,15 @@ private fun ControlPoint(
             }
         }
         AppCard(Modifier.fillMaxWidth()) {
+            if (actions.isNotEmpty()) {
+                OptionPicker(
+                    label = "预设指令",
+                    selectedIndex = actions.indexOfFirst { it.second == value },
+                    choices = remember(actions) { actions.map { it.first } },
+                    framed = false,
+                ) { value = actions[it].second }
+            }
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                if (actions.isNotEmpty()) {
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        for ((label, preset) in actions) {
-                            ChoicePill(label = label, selected = value == preset, onClick = { value = preset })
-                        }
-                    }
-                }
                 AppTextField(
                     value = value,
                     onValueChange = { value = it },
@@ -256,7 +272,7 @@ private fun ControlPoint(
                     )
                 }
                 AppButton(
-                    enabled = connected && command != Command.SENDING && value.isNotEmpty(),
+                    enabled = !checking && connected && command != Command.SENDING && value.isNotEmpty(),
                     onClick = { send(value) },
                     modifier = Modifier.fillMaxWidth(),
                     colors = ButtonDefaults.buttonColorsPrimary(),

@@ -31,6 +31,7 @@ import compose.iot.ui.components.ConnectionTopBar
 import compose.iot.ui.components.CredentialField
 import compose.iot.ui.design.AppButton
 import compose.iot.ui.design.AppCard
+import compose.iot.ui.design.AppIconAction
 import compose.iot.ui.design.AppSwitchPreference
 import compose.iot.ui.design.AppTextField
 import compose.iot.ui.design.SectionHeading
@@ -442,21 +443,22 @@ private fun VideoStreamView(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            IconButton(onClick = { socket?.send("request_test_frame") }, modifier = Modifier.size(48.dp)) {
-                Icon(MiuixIcons.Refresh, contentDescription = "请求测试帧", tint = MiuixTheme.colorScheme.primary)
-            }
+            AppIconAction("请求测试帧", MiuixIcons.Refresh, { socket?.send("request_test_frame") }, tint = MiuixTheme.colorScheme.primary)
             Text(
                 text = if (frame == null) "已收 $messageCount 条消息" else "已收 $frameCount 帧",
                 modifier = Modifier.weight(1f),
                 style = MiuixTheme.textStyles.body2,
                 textAlign = TextAlign.Center,
             )
-            IconButton(onClick = {
-                socket = null
-                onClose()
-            }, modifier = Modifier.size(48.dp)) {
-                Icon(MiuixIcons.Close, contentDescription = "关闭视频流", tint = MiuixTheme.colorScheme.error)
-            }
+            AppIconAction(
+                label = "关闭视频流",
+                icon = MiuixIcons.Close,
+                onClick = {
+                    socket = null
+                    onClose()
+                },
+                tint = MiuixTheme.colorScheme.error,
+            )
         }
         if (frame != null) {
             Image(

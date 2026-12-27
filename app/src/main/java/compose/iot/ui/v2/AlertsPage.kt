@@ -8,8 +8,6 @@ import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -43,13 +41,13 @@ import compose.iot.core.alerts.alertsAllowed
 import compose.iot.core.alerts.conditionText
 import compose.iot.core.newId
 import compose.iot.ui.components.ActionDialog
-import compose.iot.ui.components.ChoicePill
 import compose.iot.ui.components.LinkButton
 import compose.iot.ui.components.OptionPicker
 import compose.iot.ui.design.AppArrowPreference
 import compose.iot.ui.design.AppButton
 import compose.iot.ui.design.AppCard
 import compose.iot.ui.design.AppSwitchPreference
+import compose.iot.ui.design.AppTabs
 import kotlinx.serialization.Serializable
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.HorizontalDivider
@@ -219,7 +217,6 @@ internal data class RuleRoute(
     val ruleId: String?,
 )
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun RuleEditor(
     hub: Hub,
@@ -234,7 +231,8 @@ internal fun RuleEditor(
         return
     }
     var selected by rememberSaveable { mutableStateOf(original?.pointId ?: focus?.id) }
-    val point = remember(config.points, selected) { config.points.find { it.id == selected } }
+    val selectedIndex = remember(config.points, selected) { config.points.indexOfFirst { it.id == selected } }
+    val point = config.points.getOrNull(selectedIndex)
     var type by rememberSaveable { mutableStateOf(original?.type ?: RuleType.HIGH) }
     var limit by rememberSaveable {
         mutableStateOf(
@@ -298,7 +296,7 @@ internal fun RuleEditor(
                         val devices = config.devices.associate { it.id to listOfNotNull(sources[it.sourceId], it.name).joinToString(" / ") }
                         config.points.map { listOfNotNull(devices[it.deviceId], it.name).joinToString(" / ") }
                     }
-                OptionPicker("数据点", point?.let { config.label(it) } ?: "请选择", labels, framed = false) {
+                OptionPicker("数据点", selectedIndex, labels, framed = false, unmatchedValue = "请选择") {
                     selected = config.points[it].id
                 }
             } else {
@@ -307,25 +305,22 @@ internal fun RuleEditor(
         }
         if (point == null) return@EditorForm
         FormSection("触发条件") {
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                RuleType.entries.forEach { option ->
-                    ChoicePill(
-                        label = option.label,
-                        selected = type == option,
-                        onClick = {
-                            if (type != option) {
-                                type = option
-                                limit =
-                                    when (option) {
-                                        RuleType.OFFLINE -> point.staleSeconds.toString()
-                                        RuleType.BATTERY -> "20"
-                                        else -> ""
-                                    }
+            AppTabs(
+                tabs = remember { RuleType.entries.map { it.label } },
+                selectedTabIndex = type.ordinal,
+                onTabSelected = {
+                    val option = RuleType.entries[it]
+                    if (type != option) {
+                        type = option
+                        limit =
+                            when (option) {
+                                RuleType.OFFLINE -> point.staleSeconds.toString()
+                                RuleType.BATTERY -> "20"
+                                else -> ""
                             }
-                        },
-                    )
-                }
-            }
+                    }
+                },
+            )
             DeviceField(
                 label =
                     when (type) {

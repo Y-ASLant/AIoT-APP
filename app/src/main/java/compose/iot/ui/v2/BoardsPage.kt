@@ -1,6 +1,5 @@
 package compose.iot.ui.v2
 
-import android.content.Context
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.grid.GridCells
@@ -12,15 +11,14 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
-import androidx.core.content.edit
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import compose.iot.core.*
 import compose.iot.ui.components.ChoiceSheet
 import compose.iot.ui.design.*
+import compose.iot.ui.theme.LocalPreferences
 import top.yukonga.miuix.kmp.basic.*
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.extended.*
@@ -41,18 +39,11 @@ fun BoardsPage(
     onAlerts: (String) -> Unit,
 ) {
     val workspace by hub.config.collectAsStateWithLifecycle()
-    val context = LocalContext.current
-    val settings = remember(context) { context.getSharedPreferences("app_settings", Context.MODE_PRIVATE) }
-    var selected by remember(settings) { mutableStateOf(settings.getString("selected_board_id", null)) }
-    val board = workspace.boards.find { it.id == selected } ?: workspace.boards.first()
-    LaunchedEffect(board.id) {
-        if (settings.getString("selected_board_id", null) != board.id) {
-            settings.edit { putString("selected_board_id", board.id) }
-        }
-    }
+    val settings = LocalPreferences.current
+    val board = workspace.boards.find { it.id == settings.selectedBoardId } ?: workspace.boards.first()
+    LaunchedEffect(board.id) { settings.selectBoard(board.id) }
     var editing by rememberSaveable(board.id) { mutableStateOf(false) }
     var action by rememberSaveable(board.id) { mutableStateOf<BoardAction?>(null) }
-    var continuous by remember(settings) { mutableStateOf(settings.getBoolean("slider_continuous_update", false)) }
     val links = hub.links.collectAsStateWithLifecycle()
     val empty = board.tiles.isEmpty()
     LaunchedEffect(empty) { if (empty) editing = false }
@@ -77,26 +68,21 @@ fun BoardsPage(
         Column(Modifier.widthIn(max = if (empty) 760.dp else Dp.Infinity).fillMaxSize()) {
             PageHeader(if (editing) "编辑布局" else "仪表盘") {
                 if (pastOverview) {
-                    IconButton(onClick = manage, modifier = Modifier.size(48.dp)) {
-                        Icon(MiuixIcons.Layers, "切换或管理面板", Modifier.size(22.dp))
-                    }
+                    AppIconAction("切换或管理面板", MiuixIcons.Layers, manage)
                 }
                 if (editing) {
                     AppTextButton(text = "完成", onClick = { editing = false }, colors = ButtonDefaults.textButtonColorsPrimary())
                 } else {
                     if (!empty) {
-                        IconButton(onClick = { editing = true }, modifier = Modifier.size(48.dp)) {
-                            Icon(MiuixIcons.Sort, "编辑布局", Modifier.size(23.dp))
-                        }
+                        AppIconAction("编辑布局", MiuixIcons.Sort, { editing = true }, Modifier.size(23.dp))
                     }
-                    IconButton(
+                    AppIconAction(
+                        label = "添加控件",
+                        icon = MiuixIcons.Add,
                         onClick = { if (workspace.points.isEmpty()) action = BoardAction.ADD else editTile(null) },
-                        modifier = Modifier.size(48.dp),
-                        backgroundColor = MiuixTheme.colorScheme.primary,
-                        cornerRadius = actionRadius,
-                    ) {
-                        Icon(MiuixIcons.Add, "添加控件", Modifier.size(25.dp), tint = MiuixTheme.colorScheme.onPrimary)
-                    }
+                        iconModifier = Modifier.size(25.dp),
+                        primary = true,
+                    )
                 }
             }
             val overview: @Composable () -> Unit = {
@@ -126,11 +112,8 @@ fun BoardsPage(
                     hub = hub,
                     contentPadding = padding,
                     editing = editing,
-                    continuous = continuous,
-                    onContinuous = {
-                        continuous = it
-                        settings.edit { putBoolean("slider_continuous_update", it) }
-                    },
+                    continuous = settings.continuousSlider,
+                    onContinuous = settings::changeContinuousSlider,
                     onEdit = ::editTile,
                     onMove = { from, to ->
                         changeTiles { tiles -> tiles.toMutableList().apply { add(to, removeAt(from)) } }
@@ -166,7 +149,7 @@ fun BoardsPage(
                 current = board,
                 onDismiss = dismiss,
                 onSelect = {
-                    selected = it.id
+                    settings.selectBoard(it.id)
                     dismiss()
                 },
                 onAction = { action = it },
@@ -180,7 +163,7 @@ fun BoardsPage(
                 hub.edit { old ->
                     old.copy(boards = if (creating) old.boards + saved else old.boards.map { if (it.id == saved.id) it.copy(name = name) else it })
                 }
-                selected = saved.id
+                settings.selectBoard(saved.id)
                 dismiss()
             }
         }
@@ -193,10 +176,11 @@ fun BoardsPage(
                 onDismiss = dismiss,
             ) {
                 hub.edit { old -> old.copy(boards = old.boards.filterNot { it.id == board.id }.ifEmpty { listOf(Board(name = "首页")) }) }
-                selected =
+                settings.selectBoard(
                     hub.config.value.boards
                         .first()
-                        .id
+                        .id,
+                )
                 dismiss()
             }
         }

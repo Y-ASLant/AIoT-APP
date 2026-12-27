@@ -23,8 +23,8 @@ class AppHub(
     override val readings = mutableReadings.asStateFlow()
     private val mutableCommands = MutableStateFlow<Map<String, Command>>(emptyMap())
     override val commands = mutableCommands.asStateFlow()
-    private val mutableLogs = MutableStateFlow<List<LogEntry>>(emptyList())
-    override val logs = mutableLogs.asStateFlow()
+    private val log = HubLog(scope, ::credentials)
+    override val logs = log.entries
     private val mutableMessages = MutableSharedFlow<String>(extraBufferCapacity = 16)
     override val messages = mutableMessages.asSharedFlow()
     private val clock = MutableStateFlow(System.currentTimeMillis())
@@ -86,6 +86,7 @@ class AppHub(
                 while (isActive) {
                     delay(1000)
                     clock.value = System.currentTimeMillis()
+                    log.reportDrops()
                 }
             }
             launch {
@@ -184,7 +185,7 @@ class AppHub(
             filters.remove(id)
         }
         mutableLinks.update { it - removed }
-        mutableLogs.update { logs -> logs.filterNot { it.sourceId in removed } }
+        log.updateSources(routes.sources.keys)
         val invalid =
             old.points.keys.filterTo(mutableSetOf()) { id ->
                 val point = routes.points[id]
@@ -249,7 +250,7 @@ class AppHub(
                 Link.CONNECTED -> "已连接"
                 Link.RETRYING -> "已断开，等待重试"
             }
-        log(id, "", status, "诊断")
+        log.add(id, "", status, "诊断")
         if (link != Link.CONNECTED) {
             sourceStart[id] = serial
             val ids =
@@ -274,7 +275,7 @@ class AppHub(
         payload: String,
     ) {
         val frame = Frame(sourceId, topic, payload, sequence.incrementAndGet(), System.currentTimeMillis())
-        if (!incoming.trySend(frame).isSuccess) diagnostic(sourceId, "消息队列已满，已丢弃当前消息")
+        if (!incoming.trySend(frame).isSuccess) log.recordDrop(sourceId)
     }
 
     private suspend fun receiveFrames() {
@@ -294,7 +295,7 @@ class AppHub(
                     }
                 }
             if (source != routes.sources[source.id] || frame.serial <= sourceStart.getValue(source.id)) continue
-            log(source.id, frame.topic, frame.text, "收到")
+            log.add(source.id, frame.topic, frame.text, "收到")
             val updates = mutableMapOf<String, Reading>()
             for ((point, value) in results) {
                 if (routes.points[point.id] != point || routes.enabledSource(point) != source) continue
@@ -356,12 +357,12 @@ class AppHub(
                         Protocol.MQTT -> {
                             val payload = point.payload(wire)
                             transport.publish(source.id, topic, payload, source.qos, source.retain && !motion)
-                            log(source.id, topic, payload, "发送")
+                            log.add(source.id, topic, payload, "发送")
                         }
 
                         Protocol.HA -> {
                             transport.call(source.id, topic, wire, point)
-                            log(source.id, topic, wire, "发送")
+                            log.add(source.id, topic, wire, "发送")
                         }
                     }
                     if (pending[pointId] !== request) return@launch
@@ -419,7 +420,7 @@ class AppHub(
         scope.launch {
             try {
                 transport.publish(sourceId, topic, payload, qos, retain)
-                log(sourceId, topic, payload, "发送")
+                log.add(sourceId, topic, payload, "发送")
                 notify("已发送")
             } catch (e: Exception) {
                 if (e is CancellationException) throw e
@@ -451,20 +452,8 @@ class AppHub(
     ) {
         val serial = sequence.incrementAndGet()
         scope.launch {
-            if (serial > (sourceStart[sourceId] ?: Long.MAX_VALUE)) log(sourceId, "", message, "诊断")
+            if (serial > (sourceStart[sourceId] ?: Long.MAX_VALUE)) log.add(sourceId, "", message, "诊断")
         }
-    }
-
-    private fun log(
-        sourceId: String,
-        topic: String,
-        message: String,
-        kind: String,
-    ) {
-        if (sourceId !in routes.sources) return
-        val credentials = credentials(sourceId)
-        val entry = LogEntry(System.currentTimeMillis(), sourceId, redact(topic, credentials), redact(message, credentials), kind)
-        mutableLogs.update { listOf(entry) + it.take(299) }
     }
 
     override fun history(

@@ -1,5 +1,7 @@
 package compose.iot
 
+import android.content.Intent
+import android.net.Uri
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
@@ -21,7 +23,9 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
+import androidx.core.util.Consumer
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.withStarted
 import androidx.navigation.NavDestination.Companion.hasRoute
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
@@ -34,6 +38,7 @@ import compose.iot.ui.components.ActionDialog
 import compose.iot.ui.design.AppTopBar
 import compose.iot.ui.theme.AppTheme
 import compose.iot.ui.theme.LocalAppearance
+import compose.iot.ui.theme.LocalPreferences
 import compose.iot.ui.theme.function.MainScaffold
 import compose.iot.ui.theme.function.Tab
 import compose.iot.ui.theme.page.AboutPage
@@ -55,26 +60,42 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
-        installSplashScreen()
+        val splash = installSplashScreen()
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         val app = application as AiotApp
-        if (app.preferencesManager.appKeepAlive) MqttForegroundService.start(this)
+        splash.setKeepOnScreenCondition { app.preferencesManager == null }
         setContent {
+            var notification by rememberSaveable { mutableStateOf(NotificationLink.from(intent)) }
+            DisposableEffect(Unit) {
+                val listener = Consumer<Intent> { notification = NotificationLink.from(it) }
+                addOnNewIntentListener(listener)
+                onDispose { removeOnNewIntentListener(listener) }
+            }
             AppTheme {
-                AppContent(app.hub)
+                val preferences = LocalPreferences.current
+                LaunchedEffect(preferences) {
+                    lifecycle.withStarted {
+                        if (preferences.appKeepAlive) MqttForegroundService.start(this@MainActivity)
+                    }
+                }
+                AppContent(app.hub, notification) { notification = null }
             }
         }
     }
 }
 
 @Composable
-private fun AppContent(hub: AppHub) {
+private fun AppContent(
+    hub: AppHub,
+    notification: Uri?,
+    consumeNotification: () -> Unit,
+) {
     val ready by hub.ready.collectAsStateWithLifecycle()
     val failure by hub.failure.collectAsStateWithLifecycle()
     val notices by hub.notices.collectAsStateWithLifecycle()
     val view = LocalView.current
-    val keepOn = AppState.keepScreenOn.value
+    val keepOn = LocalPreferences.current.keepScreenOn
     DisposableEffect(view, keepOn) {
         view.keepScreenOn = keepOn
         onDispose { view.keepScreenOn = false }
@@ -97,6 +118,26 @@ private fun AppContent(hub: AppHub) {
     var tab by rememberSaveable { mutableStateOf(Tab.BOARDS) }
     val destination by nav.currentBackStackEntryAsState()
     val snackbar = remember { SnackbarHostState() }
+    LaunchedEffect(notification) {
+        val link = notification ?: return@LaunchedEffect
+        consumeNotification()
+        when (link.authority) {
+            NotificationLink.DASHBOARD.route, NotificationLink.DEVICES.route -> {
+                tab = if (link.authority == NotificationLink.DEVICES.route) Tab.DEVICES else Tab.BOARDS
+                if (nav.currentDestination?.route != "index") nav.navigate("index")
+            }
+
+            NotificationLink.ALERTS.route, NotificationLink.HISTORY.route -> {
+                val pointId =
+                    link.lastPathSegment?.takeIf { id ->
+                        hub.config.value.points
+                            .any { it.id == id }
+                    }
+                val route = if (pointId == null) "alerts" else "${link.authority}/${Uri.encode(pointId)}"
+                nav.navigate(route) { launchSingleTop = true }
+            }
+        }
+    }
     LaunchedEffect(destination) {
         val screen = destination?.destination ?: return@LaunchedEffect
         if (screen.hasRoute<DeviceEditor>() || screen.hasRoute<TileRoute>() || screen.hasRoute<RuleRoute>()) {

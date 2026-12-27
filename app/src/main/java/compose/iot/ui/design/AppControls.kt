@@ -1,8 +1,6 @@
 package compose.iot.ui.design
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -29,7 +27,30 @@ internal fun StatusDot(
     color: Color,
     modifier: Modifier = Modifier,
 ) {
-    Box(modifier.size(8.dp).background(color, CircleShape))
+    Badge(modifier = modifier.size(8.dp), containerColor = color)
+}
+
+@Composable
+internal fun AppIconAction(
+    label: String,
+    icon: ImageVector,
+    onClick: () -> Unit,
+    iconModifier: Modifier = Modifier.size(22.dp),
+    enabled: Boolean = true,
+    primary: Boolean = false,
+    tint: Color = if (primary) MiuixTheme.colorScheme.onPrimary else MiuixTheme.colorScheme.onSurface,
+) {
+    TooltipBox(text = label, enabled = enabled) {
+        IconButton(
+            onClick = onClick,
+            enabled = enabled,
+            modifier = Modifier.size(48.dp).semantics { if (!enabled) disabled() },
+            backgroundColor = if (primary) MiuixTheme.colorScheme.primary else Color.Unspecified,
+            cornerRadius = if (primary) actionRadius else IconButtonDefaults.CornerRadius,
+        ) {
+            Icon(icon, label, iconModifier, tint = if (enabled) tint else MiuixTheme.colorScheme.disabledOnSurface)
+        }
+    }
 }
 
 @Composable

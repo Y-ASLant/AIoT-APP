@@ -1,16 +1,15 @@
 package compose.iot.core.alerts
 
 import android.Manifest
-import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
-import android.app.PendingIntent
 import android.content.Context
-import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.SystemClock
-import compose.iot.MainActivity
+import androidx.core.app.NotificationCompat
+import compose.iot.NotificationLink
+import compose.iot.R
 import compose.iot.core.Hub
 import compose.iot.core.Point
 import compose.iot.core.Reading
@@ -112,28 +111,27 @@ class Alerts(
             save(rule.id, next)
             return
         }
-        val title = (if (next.active) "告警" else "已恢复") + " · ${target.device} / ${point.name}"
+        val title = (if (next.active) "告警" else "已恢复") + " · ${point.name}"
         val details =
             when {
                 !next.active && rule.type == RuleType.OFFLINE -> "已重新收到上报"
                 rule.type == RuleType.OFFLINE -> rule.conditionText(point)
                 else -> "${rule.conditionText(point)} · 当前 ${reading?.value}${point.unit}"
             }
-        val open =
-            PendingIntent.getActivity(
-                context,
-                0,
-                Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP),
-                PendingIntent.FLAG_IMMUTABLE,
-            )
         val notice =
-            Notification
+            NotificationCompat
                 .Builder(context, ALERT_CHANNEL)
-                .setSmallIcon(android.R.drawable.stat_notify_error)
+                .setSmallIcon(if (next.active) R.drawable.ic_alert else R.drawable.ic_recovered)
+                .setColor(context.getColor(if (next.active) R.color.alert else R.color.monitor))
+                .setSubText(target.device)
                 .setContentTitle(title)
                 .setContentText(details)
-                .setContentIntent(open)
-                .setVisibility(Notification.VISIBILITY_PRIVATE)
+                .setStyle(NotificationCompat.BigTextStyle().bigText(details))
+                .setCategory(NotificationCompat.CATEGORY_STATUS)
+                .setSilent(!next.active)
+                .setContentIntent(NotificationLink.ALERTS.open(context, point.id))
+                .addAction(0, "历史记录", NotificationLink.HISTORY.open(context, point.id))
+                .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
                 .setAutoCancel(true)
                 .build()
         // Persist the edge before publishing, on the IO dispatcher, even on an immediate process exit.

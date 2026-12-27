@@ -18,8 +18,12 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.disabled
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.semantics.stateDescription
@@ -37,12 +41,11 @@ import compose.iot.ui.theme.ThemeMode
 import compose.iot.ui.theme.function.AppDock
 import compose.iot.ui.theme.function.Tab
 import top.yukonga.miuix.kmp.basic.IconButton
-import top.yukonga.miuix.kmp.basic.Slider
 import top.yukonga.miuix.kmp.basic.SliderDefaults
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.blur.layerBackdrop
 import top.yukonga.miuix.kmp.blur.rememberLayerBackdrop
-import top.yukonga.miuix.kmp.preference.ArrowPreference
+import top.yukonga.miuix.kmp.preference.SliderPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import kotlin.math.roundToInt
 
@@ -200,36 +203,36 @@ private fun PageScaleSetting(
     var editing by rememberSaveable { mutableStateOf(false) }
     var preview by remember(current) { mutableIntStateOf(current) }
     val move: (Float) -> Unit = { preview = (it.coerceIn(scaleRange) / SCALE_STEP).roundToInt() * SCALE_STEP }
-    ArrowPreference(
+    SliderPreference(
         title = SCALE_TITLE,
-        modifier = Modifier.clipRowFeedback(),
-        insideMargin = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
-        endActions = {
-            Text("$preview%", color = MiuixTheme.colorScheme.primary, style = MiuixTheme.textStyles.body1)
-        },
+        value = preview.toFloat(),
+        valueText = "$preview%",
+        valueRange = scaleRange,
+        steps = SCALE_STEPS,
+        showKeyPoints = true,
+        hapticEffect = SliderDefaults.SliderHapticEffect.Step,
+        onValueChange = move,
+        // Commit after the drag: a density change during the gesture would move the track.
+        onValueChangeFinished = { onChange(preview) },
         onClick = { editing = true },
-        bottomAction = {
-            Slider(
-                value = preview.toFloat(),
-                onValueChange = move,
-                // Commit after the drag: a density change during the gesture would move the track.
-                onValueChangeFinished = { onChange(preview) },
-                valueRange = scaleRange,
-                modifier =
-                    Modifier.fillMaxWidth().heightIn(min = 48.dp).semantics {
-                        contentDescription = SCALE_TITLE
-                        stateDescription = "$preview%"
-                        setProgress {
-                            move(it)
-                            onChange(preview)
-                            true
-                        }
-                    },
-                steps = SCALE_STEPS,
-                showKeyPoints = true,
-                hapticEffect = SliderDefaults.SliderHapticEffect.Step,
-            )
-        },
+        insideMargin = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+        modifier =
+            Modifier.clipRowFeedback().clearAndSetSemantics {
+                contentDescription = SCALE_TITLE
+                stateDescription = "$preview%"
+                progressBarRangeInfo = ProgressBarRangeInfo(preview.toFloat(), scaleRange, SCALE_STEPS)
+                // Native SetProgress does not trigger onValueChangeFinished.
+                setProgress {
+                    if (!it.isFinite()) return@setProgress false
+                    move(it)
+                    onChange(preview)
+                    true
+                }
+                onClick("精确调整") {
+                    editing = true
+                    true
+                }
+            },
     )
     if (editing) {
         var draft by rememberSaveable(current) { mutableIntStateOf(current) }

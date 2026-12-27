@@ -1,28 +1,18 @@
 package compose.iot.ui.components
 
-import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.*
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.rotate
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.selected
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.stateDescription
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import compose.iot.core.Control
-import compose.iot.ui.design.AppButton
-import compose.iot.ui.design.AppTabs
 import compose.iot.ui.design.clipRowFeedback
 import top.yukonga.miuix.kmp.basic.*
-import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.ChevronForward
 import top.yukonga.miuix.kmp.theme.MiuixTheme
+import top.yukonga.miuix.kmp.window.WindowCascadingListPopup
 
 internal val Control.actuator: Boolean
     get() =
@@ -40,60 +30,47 @@ internal fun ControlPicker(
     value: Control,
     select: (Control) -> Unit,
 ) {
-    var expanded by rememberSaveable { mutableStateOf(false) }
-    var actuators by rememberSaveable { mutableStateOf(value.actuator) }
     val focus = LocalFocusManager.current
-    BasicComponent(
-        title = "控件类型",
-        modifier = Modifier.clipRowFeedback().semantics { stateDescription = if (expanded) "已展开" else "已收起" },
-        role = Role.Button,
-        insideMargin = PaddingValues(horizontal = 8.dp, vertical = 12.dp),
-        onClick = {
-            focus.clearFocus()
-            actuators = value.actuator
-            expanded = !expanded
-        },
-        endActions = {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text(value.label, style = MiuixTheme.textStyles.body1, color = MiuixTheme.colorScheme.primary)
-                Icon(MiuixIcons.ChevronForward, null, Modifier.size(18.dp).rotate(if (expanded) -90f else 90f))
-            }
-        },
-    )
-    if (!expanded) return
-    val (writable, display) = remember(controls) { controls.partition { it.actuator } }
-    if (writable.isNotEmpty() && display.isNotEmpty()) {
-        AppTabs(
-            tabs = listOf("展示", "控制"),
-            selectedTabIndex = if (actuators) 1 else 0,
-            onTabSelected = { actuators = it == 1 },
-        )
-    }
-    val options = if (display.isEmpty() || (actuators && writable.isNotEmpty())) writable else display
-    BoxWithConstraints(Modifier.fillMaxWidth().selectableGroup()) {
-        val columns = if (maxWidth >= 336.dp * LocalDensity.current.fontScale) 4 else 2
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            options.chunked(columns).forEach { row ->
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    row.forEach { option ->
-                        val active = option == value
-                        AppButton(
-                            onClick = {
-                                select(option)
-                                expanded = false
-                            },
-                            modifier = Modifier.weight(1f).semantics { selected = active },
-                            colors = if (active) ButtonDefaults.buttonColorsPrimary() else ButtonDefaults.buttonColors(),
-                            insideMargin = PaddingValues(horizontal = 4.dp, vertical = 10.dp),
-                            minHeight = 48.dp,
-                            cornerRadius = 14.dp,
-                        ) {
-                            Text(option.label, style = MiuixTheme.textStyles.body2, textAlign = TextAlign.Center)
-                        }
-                    }
-                    repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
+    var expanded by remember { mutableStateOf(false) }
+    val onSelect by rememberUpdatedState(select)
+    val entries =
+        remember(controls, value) {
+            fun items(options: List<Control>) =
+                options.map { option ->
+                    DropdownItem(text = option.label, selected = option == value, onClick = { onSelect(option) })
                 }
-            }
+
+            val (command, display) = controls.partition { it.actuator }
+            val menu =
+                if (command.isEmpty() || display.isEmpty()) {
+                    items(controls)
+                } else {
+                    listOf(
+                        DropdownItem(text = "展示", children = items(display)),
+                        DropdownItem(text = "控制", children = items(command)),
+                    )
+                }
+            listOf(DropdownEntry(menu))
         }
+    Box {
+        BasicComponent(
+            title = "控件类型",
+            modifier = Modifier.clipRowFeedback(),
+            role = Role.Button,
+            insideMargin = PaddingValues(horizontal = 8.dp, vertical = 12.dp),
+            onClick = {
+                focus.clearFocus()
+                expanded = true
+            },
+            endActions = {
+                Text(value.label, Modifier.padding(end = 8.dp), style = MiuixTheme.textStyles.body2, color = MiuixTheme.colorScheme.primary)
+                DropdownArrowEndAction(MiuixTheme.colorScheme.onSurfaceVariantActions)
+            },
+        )
+        WindowCascadingListPopup(
+            show = expanded,
+            entries = entries,
+            onDismissRequest = { expanded = false },
+        )
     }
 }

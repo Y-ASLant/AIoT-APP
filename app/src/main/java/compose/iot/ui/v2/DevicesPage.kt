@@ -27,10 +27,10 @@ import compose.iot.ui.components.LinkButton
 import compose.iot.ui.design.AppButton
 import compose.iot.ui.design.AppCard
 import compose.iot.ui.design.AppEntry
+import compose.iot.ui.design.AppSearch
 import compose.iot.ui.design.AppSheet
 import compose.iot.ui.design.AppSwitch
 import compose.iot.ui.design.AppTabs
-import compose.iot.ui.design.AppTextField
 import compose.iot.ui.design.SectionHeading
 import compose.iot.ui.design.StatusDot
 import compose.iot.ui.design.clipRowFeedback
@@ -38,10 +38,8 @@ import top.yukonga.miuix.kmp.basic.*
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.extended.Add
 import top.yukonga.miuix.kmp.icon.extended.ChevronForward
-import top.yukonga.miuix.kmp.icon.extended.Close
 import top.yukonga.miuix.kmp.icon.extended.Home
 import top.yukonga.miuix.kmp.icon.extended.Import
-import top.yukonga.miuix.kmp.icon.extended.Search
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.icon.extended.Link as LinkIcon
 
@@ -173,7 +171,7 @@ internal fun DevicesPage(
     val hasDevices = workspace.devices.isNotEmpty()
     val grouped = remember(workspace.sources) { workspace.sources.any { it.group.isNotBlank() } }
     LazyColumn(
-        modifier = Modifier.fillMaxSize(),
+        modifier = Modifier.fillMaxSize().imePadding(),
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = bottomSpace + 16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
@@ -302,24 +300,7 @@ internal fun DeviceSearch(
     label: String,
     placeholder: String = label,
 ) {
-    AppTextField(
-        value = query,
-        onValueChange = change,
-        modifier = Modifier.fillMaxWidth().semantics { contentDescription = label },
-        label = placeholder,
-        useLabelAsPlaceholder = true,
-        singleLine = true,
-        leadingIcon = {
-            Icon(MiuixIcons.Search, null, Modifier.padding(start = 12.dp).size(22.dp), tint = MiuixTheme.colorScheme.onSurfaceVariantSummary)
-        },
-        trailingIcon = {
-            if (query.isNotEmpty()) {
-                IconButton(onClick = { change("") }, modifier = Modifier.size(48.dp)) {
-                    Icon(MiuixIcons.Close, "清空搜索", Modifier.size(20.dp))
-                }
-            }
-        },
-    )
+    AppSearch(query, change, label, placeholder)
 }
 
 @Composable

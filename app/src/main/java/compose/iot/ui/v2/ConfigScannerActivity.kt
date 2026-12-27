@@ -13,7 +13,6 @@ import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -49,6 +48,7 @@ import compose.iot.ui.theme.AppTheme
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.basic.TooltipBox
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.extended.Back
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -174,31 +174,34 @@ private fun TorchButton(
     modifier: Modifier,
     toggle: () -> Unit,
 ) {
-    val background = if (on) Color(0xFF00766F) else Color.Black.copy(alpha = .32f)
-    IconButton(
-        onClick = toggle,
-        modifier =
-            modifier.size(48.dp).background(background, CircleShape).semantics {
-                contentDescription = "手电筒"
-                stateDescription = if (on) "已开启" else "已关闭"
-            },
-    ) {
-        Canvas(Modifier.size(24.dp)) {
-            val outline =
-                Path().apply {
-                    moveTo(6.dp.toPx(), 3.dp.toPx())
-                    lineTo(18.dp.toPx(), 3.dp.toPx())
-                    lineTo(18.dp.toPx(), 7.dp.toPx())
-                    lineTo(15.dp.toPx(), 11.dp.toPx())
-                    lineTo(15.dp.toPx(), 21.dp.toPx())
-                    lineTo(9.dp.toPx(), 21.dp.toPx())
-                    lineTo(9.dp.toPx(), 11.dp.toPx())
-                    lineTo(6.dp.toPx(), 7.dp.toPx())
-                    close()
-                }
-            drawPath(outline, Color.White, style = Stroke(1.8.dp.toPx()))
-            drawLine(Color.White, Offset(6.dp.toPx(), 7.dp.toPx()), Offset(18.dp.toPx(), 7.dp.toPx()), 1.8.dp.toPx())
-            drawCircle(Color.White, 1.dp.toPx(), Offset(center.x, 14.dp.toPx()))
+    TooltipBox(text = if (on) "关闭手电筒" else "打开手电筒", modifier = modifier) {
+        IconButton(
+            onClick = toggle,
+            backgroundColor = if (on) MiuixTheme.colorScheme.primary else Color.Black.copy(alpha = .32f),
+            modifier =
+                Modifier.size(48.dp).semantics {
+                    contentDescription = "手电筒"
+                    stateDescription = if (on) "已开启" else "已关闭"
+                },
+        ) {
+            val tint = if (on) MiuixTheme.colorScheme.onPrimary else Color.White
+            Canvas(Modifier.size(24.dp)) {
+                val outline =
+                    Path().apply {
+                        moveTo(6.dp.toPx(), 3.dp.toPx())
+                        lineTo(18.dp.toPx(), 3.dp.toPx())
+                        lineTo(18.dp.toPx(), 7.dp.toPx())
+                        lineTo(15.dp.toPx(), 11.dp.toPx())
+                        lineTo(15.dp.toPx(), 21.dp.toPx())
+                        lineTo(9.dp.toPx(), 21.dp.toPx())
+                        lineTo(9.dp.toPx(), 11.dp.toPx())
+                        lineTo(6.dp.toPx(), 7.dp.toPx())
+                        close()
+                    }
+                drawPath(outline, tint, style = Stroke(1.8.dp.toPx()))
+                drawLine(tint, Offset(6.dp.toPx(), 7.dp.toPx()), Offset(18.dp.toPx(), 7.dp.toPx()), 1.8.dp.toPx())
+                drawCircle(tint, 1.dp.toPx(), Offset(center.x, 14.dp.toPx()))
+            }
         }
     }
 }

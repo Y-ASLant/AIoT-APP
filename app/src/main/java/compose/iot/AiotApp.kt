@@ -1,6 +1,9 @@
 package compose.iot
 
 import android.app.Application
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import compose.iot.core.AppHub
 import compose.iot.core.alerts.Alerts
 import compose.iot.core.transport.Connections
@@ -13,13 +16,14 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import timber.log.Timber
 
 class AiotApp : Application() {
     private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     lateinit var hub: AppHub
         private set
-    lateinit var preferencesManager: PreferencesManager
+    internal var preferencesManager by mutableStateOf<PreferencesManager?>(null)
         private set
     lateinit var video: VideoSettings
         private set
@@ -27,9 +31,9 @@ class AiotApp : Application() {
     override fun onCreate() {
         super.onCreate()
         if (BuildConfig.DEBUG) Timber.plant(Timber.DebugTree())
-        preferencesManager = PreferencesManager(this)
-        AppState.appKeepAlive.value = preferencesManager.appKeepAlive
-        AppState.keepScreenOn.value = preferencesManager.keepScreenOn
+        appScope.launch {
+            preferencesManager = withContext(Dispatchers.IO) { PreferencesManager(this@AiotApp) }
+        }
 
         val store = AndroidStore(this)
         video = VideoSettings(store)

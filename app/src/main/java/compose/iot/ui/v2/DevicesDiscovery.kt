@@ -3,14 +3,12 @@ package compose.iot.ui.v2
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.selection.toggleable
 import androidx.compose.runtime.*
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalFocusManager
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.toggleableState
 import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -23,6 +21,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.*
 import top.yukonga.miuix.kmp.basic.*
+import top.yukonga.miuix.kmp.preference.CheckboxPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import java.io.IOException
 
@@ -41,6 +40,8 @@ internal fun Workspace.addEntity(
     return next.addDeviceTiles(boardId, listOf(Tile(pointId = point.id, control = control)))
 }
 
+private val entityRefreshLabels = listOf("下拉刷新", "松开刷新", "正在刷新", "刷新结束")
+
 @Composable
 internal fun EntityBrowser(
     hub: Hub,
@@ -50,9 +51,9 @@ internal fun EntityBrowser(
 ) {
     var query by remember { mutableStateOf("") }
     var showNewOnly by remember { mutableStateOf(false) }
-    var refresh by remember { mutableIntStateOf(0) }
-    var entities by remember { mutableStateOf<List<Entity>?>(null) }
-    var error by remember { mutableStateOf<String?>(null) }
+    var refreshing by remember(source.id) { mutableStateOf(true) }
+    var entities by remember(source.id) { mutableStateOf(emptyList<Entity>()) }
+    var error by remember(source.id) { mutableStateOf<String?>(null) }
     var target by remember { mutableStateOf<Device?>(null) }
     var boardId by remember { mutableStateOf<String?>(workspace.boards.first().id) }
     val devices = remember(workspace.devices, source.id) { workspace.devices.filter { it.sourceId == source.id } }
@@ -68,80 +69,88 @@ internal fun EntityBrowser(
         }
     val initialCount = remember(source.id) { added.size }
     val addedCount = added.size - initialCount
-    LaunchedEffect(source.id, refresh) {
+    LaunchedEffect(source.id, refreshing) {
+        if (!refreshing) return@LaunchedEffect
         error = null
-        entities = null
         try {
             entities = hub.entities(source.id)
         } catch (failure: IOException) {
             error = failure.message ?: "获取实体失败，请检查连接、令牌和访问权限。"
         }
+        refreshing = false
     }
     val results =
         remember(entities, query, showNewOnly, if (showNewOnly) added else null) {
             val search = query.trim()
             if (search.isEmpty() && !showNewOnly) {
-                entities.orEmpty()
+                entities
             } else {
-                entities.orEmpty().filter {
+                entities.filter {
                     (!showNewOnly || it.id !in added) && (search.isEmpty() || it.id.contains(search, true) || it.name.contains(search, true))
                 }
             }
         }
     EditorPage("发现实体", close) { compact ->
-        LazyColumn(
-            Modifier.fillMaxWidth().weight(1f),
-            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+        PullToRefresh(
+            isRefreshing = refreshing,
+            onRefresh = { refreshing = true },
+            modifier = Modifier.fillMaxWidth().weight(1f),
+            refreshTexts = entityRefreshLabels,
         ) {
-            item {
-                FormSection(source.name) {
-                    DeviceChoice("添加到设备", target?.name ?: deviceLabels.first(), deviceLabels) {
-                        target = devices.getOrNull(it - 1)
-                    }
-                    TargetBoard(workspace.boards, boardId) { boardId = it }
-                }
-            }
-            item { DeviceSearch(query, { query = it }, "搜索实体名称或 ID") }
-            if (added.isNotEmpty()) {
+            LazyColumn(
+                Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
                 item {
-                    DeviceToggle("仅未添加", showNewOnly) { showNewOnly = it }
+                    FormSection(source.name) {
+                        DeviceChoice("添加到设备", target?.name ?: deviceLabels.first(), deviceLabels) {
+                            target = devices.getOrNull(it - 1)
+                        }
+                        TargetBoard(workspace.boards, boardId) { boardId = it }
+                    }
                 }
-            }
-            item {
-                when {
-                    error != null -> DeviceHint("获取实体失败：$error", error = true)
-                    entities == null -> LinearProgressIndicator(Modifier.fillMaxWidth())
-                    entities.isNullOrEmpty() -> DeviceHint("此服务没有可用实体。")
-                    results.isEmpty() && showNewOnly && query.isBlank() -> DeviceHint("此服务的实体均已添加。")
-                    results.isEmpty() -> DeviceHint("没有匹配的实体。")
-                    else -> DeviceHint("共 ${results.size} 个实体")
+                item { DeviceSearch(query, { query = it }, "搜索实体名称或 ID") }
+                if (added.isNotEmpty()) {
+                    item {
+                        DeviceToggle("仅未添加", showNewOnly) { showNewOnly = it }
+                    }
                 }
-            }
-            items(results, key = { it.id }) { entity ->
-                val known = entity.id in added
-                AppCard(Modifier.fillMaxWidth()) {
-                    BasicComponent(
-                        insideMargin = PaddingValues(16.dp),
-                        endActions = {
-                            AppTextButton(
-                                text = if (known) "已添加" else "添加",
-                                onClick = { hub.edit { it.addEntity(source, entity, target, boardId) } },
-                                modifier = Modifier.semantics { contentDescription = if (known) "${entity.name}已添加" else "添加${entity.name}" },
-                                minHeight = 48.dp,
-                                enabled = !known,
-                            )
-                        },
-                    ) {
-                        Text(entity.name, style = MiuixTheme.textStyles.headline2)
-                        DeviceHint(entity.id)
-                        val state =
-                            when (entity.state) {
-                                "unknown" -> "未知"
-                                "unavailable" -> "不可用"
-                                else -> entity.state + entity.unit
-                            }
-                        Text(state, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                item {
+                    when {
+                        error != null -> DeviceHint("获取实体失败：$error", error = true)
+                        refreshing && entities.isEmpty() -> Unit
+                        entities.isEmpty() -> DeviceHint("此服务没有可用实体。")
+                        results.isEmpty() && showNewOnly && query.isBlank() -> DeviceHint("此服务的实体均已添加。")
+                        results.isEmpty() -> DeviceHint("没有匹配的实体。")
+                        else -> DeviceHint("共 ${results.size} 个实体")
+                    }
+                }
+                items(results, key = { it.id }) { entity ->
+                    val known = entity.id in added
+                    AppCard(Modifier.fillMaxWidth()) {
+                        BasicComponent(
+                            insideMargin = PaddingValues(16.dp),
+                            endActions = {
+                                AppTextButton(
+                                    text = if (known) "已添加" else "添加",
+                                    onClick = { hub.edit { it.addEntity(source, entity, target, boardId) } },
+                                    modifier = Modifier.semantics { contentDescription = if (known) "${entity.name}已添加" else "添加${entity.name}" },
+                                    minHeight = 48.dp,
+                                    enabled = !known,
+                                )
+                            },
+                        ) {
+                            Text(entity.name, style = MiuixTheme.textStyles.headline2)
+                            DeviceHint(entity.id)
+                            val state =
+                                when (entity.state) {
+                                    "unknown" -> "未知"
+                                    "unavailable" -> "不可用"
+                                    else -> entity.state + entity.unit
+                                }
+                            Text(state, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        }
                     }
                 }
             }
@@ -154,8 +163,8 @@ internal fun EntityBrowser(
             secondary = {
                 AppTextButton(
                     text = "刷新",
-                    onClick = { refresh++ },
-                    enabled = entities != null || error != null,
+                    onClick = { refreshing = true },
+                    enabled = !refreshing,
                 )
             },
         )
@@ -359,24 +368,15 @@ internal fun SampleForm(
                     val knownField = point.path in known
                     val checked = point.id in selected
                     HorizontalDivider()
-                    Row(
-                        modifier =
-                            Modifier
-                                .fillMaxWidth()
-                                .heightIn(min = 48.dp)
-                                .clipRowFeedback()
-                                .toggleable(checked, enabled = !knownField, role = Role.Checkbox) {
-                                    if (it) selected[point.id] = true else selected.remove(point.id)
-                                }.padding(8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    ) {
-                        Checkbox(state = ToggleableState(checked), onClick = null, enabled = !knownField)
-                        Column(Modifier.weight(1f)) {
-                            DeviceHint(point.path + if (knownField) " · 已添加" else "")
-                            Text(value, maxLines = 3, overflow = TextOverflow.Ellipsis)
-                        }
-                    }
+                    CheckboxPreference(
+                        title = point.path + if (knownField) " · 已添加" else "",
+                        checked = checked,
+                        enabled = !knownField,
+                        onCheckedChange = { if (it) selected[point.id] = true else selected.remove(point.id) },
+                        modifier = Modifier.clipRowFeedback().semantics { toggleableState = ToggleableState(checked) },
+                        insideMargin = PaddingValues(8.dp),
+                        bottomAction = { Text(value, maxLines = 3, overflow = TextOverflow.Ellipsis) },
+                    )
                     if (checked) DeviceField("数据点名称", names[point.id] ?: point.name, { names[point.id] = it })
                 }
             }

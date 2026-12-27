@@ -16,13 +16,17 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.sp
 import androidx.core.view.WindowCompat
 import compose.iot.AiotApp
+import compose.iot.data.preferences.PreferencesManager
 import top.yukonga.miuix.kmp.blur.isRuntimeShaderSupported
 import top.yukonga.miuix.kmp.theme.*
+
+internal val LocalPreferences = staticCompositionLocalOf<PreferencesManager> { error("AppTheme is required") }
 
 @Composable
 internal fun AppTheme(content: @Composable () -> Unit) {
     val context = LocalContext.current
-    val store = (context.applicationContext as AiotApp).preferencesManager.appearance
+    val preferences = (context.applicationContext as AiotApp).preferencesManager ?: return
+    val store = preferences.appearance
     val view = LocalView.current
     val effects = Build.VERSION.SDK_INT >= 33 && view.isHardwareAccelerated && isRuntimeShaderSupported()
     val appearance = remember(store.value, effects) { store.value.forDevice(Build.VERSION.SDK_INT >= 31, effects) }
@@ -78,6 +82,7 @@ internal fun AppTheme(content: @Composable () -> Unit) {
     CompositionLocalProvider(
         LocalConfiguration provides localConfig,
         LocalDensity provides scaled,
+        LocalPreferences provides preferences,
         LocalAppearance provides appearance,
         LocalAppearanceChange provides update,
         LocalEffectsSupported provides effects,

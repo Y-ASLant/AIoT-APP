@@ -6,6 +6,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.progressSemantics
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
@@ -16,9 +17,11 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -26,6 +29,7 @@ import compose.iot.core.*
 import compose.iot.ui.components.*
 import compose.iot.ui.design.AppButton
 import compose.iot.ui.design.AppTextButton
+import compose.iot.ui.design.AppTextField
 import compose.iot.ui.design.StatusDot
 import top.yukonga.miuix.kmp.basic.*
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -142,7 +146,7 @@ internal fun PointControls(
         }
 
         Control.RGB -> {
-            ColorPicker(value, enabled && !busy, ::send)
+            DeviceColorPicker(value, enabled && !busy, ::send)
         }
 
         Control.SELECT -> {
@@ -290,42 +294,73 @@ private fun HistoryPreview(
     }
 }
 
+private fun parseRgb(value: String?): Int? = value?.removePrefix("#")?.takeIf { it.length == 6 && it.all { digit -> digit.digitToIntOrNull(16) != null } }?.toInt(16)
+
+private fun rgbToHsv(rgb: Int) = FloatArray(3).also { android.graphics.Color.colorToHSV(rgb, it) }
+
 @Composable
-private fun ColorPicker(
+private fun DeviceColorPicker(
     value: String?,
     enabled: Boolean,
     onSend: (String) -> Unit,
 ) {
-    val reported =
-        remember(value) {
-            value
-                ?.removePrefix("#")
-                ?.takeIf { it.length == 6 }
-                ?.toIntOrNull(16)
-                ?.takeIf { it in 0..0xffffff } ?: 0
-        }
-    var draft by rememberSaveable { mutableStateOf<Int?>(null) }
-    val rgb = draft ?: reported
+    val focus = LocalFocusManager.current
+    val reported = remember(value) { parseRgb(value) ?: 0 }
+    val reportedHsv = remember(reported) { rgbToHsv(reported) }
+    // Keep all three channels even at black or gray, where RGB loses hue or saturation.
+    var draft by rememberSaveable { mutableStateOf<FloatArray?>(null) }
+    var entry by rememberSaveable { mutableStateOf<String?>(null) }
+    val hsv = draft ?: reportedHsv
+    val typed = parseRgb(entry)
+    val rgb = typed ?: if (draft == null) reported else android.graphics.Color.HSVToColor(hsv) and 0xffffff
     val hex = "#" + rgb.toString(16).padStart(6, '0').uppercase()
-    Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-        Box(
-            Modifier
-                .size(28.dp)
-                .background(Color(rgb or 0xff000000.toInt()), CircleShape)
-                .border(1.dp, MiuixTheme.colorScheme.outline, CircleShape)
-                .semantics { contentDescription = "预览色" },
-        )
-        Text(hex, style = MiuixTheme.textStyles.headline2)
+
+    fun adjust(
+        channel: Int,
+        newValue: Float,
+    ) {
+        draft = hsv.copyOf().also { it[channel] = newValue }
+        entry = null
     }
-    ColorChannelSlider("红", rgb shr 16) { draft = (rgb and 0x00ffff) or (it shl 16) }
-    ColorChannelSlider("绿", (rgb shr 8) and 255) { draft = (rgb and 0xff00ff) or (it shl 8) }
-    ColorChannelSlider("蓝", rgb and 255) { draft = (rgb and 0xffff00) or it }
+
+    AppTextField(
+        value = entry ?: hex,
+        onValueChange = {
+            entry = it
+            draft = parseRgb(it)?.let(::rgbToHsv) ?: hsv
+        },
+        label = "颜色 #RRGGBB",
+        modifier = Modifier.fillMaxWidth(),
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii),
+        singleLine = true,
+        trailingIcon = {
+            Box(
+                Modifier
+                    .size(28.dp)
+                    .background(Color(rgb or 0xff000000.toInt()), CircleShape)
+                    .border(1.dp, MiuixTheme.colorScheme.outline, CircleShape)
+                    .semantics { contentDescription = "预览色 $hex" },
+            )
+        },
+    )
+    // ColorPicker in Miuix 0.9.4 always includes alpha. Use its three opaque controls.
+    ColorAdjustment("色相", hsv[0], 360, "°", onSet = { adjust(0, it) }) {
+        HsvHueSlider(currentHue = hsv[0], onHueChanged = { adjust(0, it * 360f) })
+    }
+    ColorAdjustment("饱和度", hsv[1] * 100f, 100, "%", onSet = { adjust(1, it / 100f) }) {
+        HsvSaturationSlider(currentHue = hsv[0], currentSaturation = hsv[1], onSaturationChanged = { adjust(1, it) })
+    }
+    ColorAdjustment("亮度", hsv[2] * 100f, 100, "%", onSet = { adjust(2, it / 100f) }) {
+        HsvValueSlider(currentHue = hsv[0], currentSaturation = hsv[1], currentValue = hsv[2], onValueChanged = { adjust(2, it) })
+    }
     AppButton(
         onClick = {
+            focus.clearFocus()
             onSend(hex)
             draft = null
+            entry = null
         },
-        enabled = enabled,
+        enabled = enabled && (entry == null || typed != null),
         modifier = Modifier.fillMaxWidth(),
         minHeight = 48.dp,
         colors = ButtonDefaults.buttonColorsPrimary(),

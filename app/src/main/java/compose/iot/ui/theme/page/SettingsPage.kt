@@ -17,8 +17,6 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.navigation.NavController
-import compose.iot.AiotApp
-import compose.iot.AppState
 import compose.iot.BuildConfig
 import compose.iot.core.alerts.alertsAllowed
 import compose.iot.mqtt.MqttForegroundService
@@ -27,6 +25,7 @@ import compose.iot.ui.design.AppEntry
 import compose.iot.ui.design.AppSwitchPreference
 import compose.iot.ui.design.SectionHeading
 import compose.iot.ui.theme.LocalAppearance
+import compose.iot.ui.theme.LocalPreferences
 import compose.iot.ui.v2.TransferRoute
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.extended.Alarm
@@ -42,12 +41,13 @@ fun SettingsPage(
     bottomSpace: Dp,
 ) {
     val context = LocalContext.current
-    val prefs = (context.applicationContext as AiotApp).preferencesManager
+    val prefs = LocalPreferences.current
     var alertsAllowed by remember(context) { mutableStateOf(context.alertsAllowed()) }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { alertsAllowed = context.alertsAllowed() }
     val permissionLauncher =
         rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
             alertsAllowed = context.alertsAllowed()
+            if (prefs.appKeepAlive) MqttForegroundService.start(context)
         }
 
     Column(
@@ -70,17 +70,17 @@ fun SettingsPage(
         AppCard(Modifier.fillMaxWidth()) {
             AppSwitchPreference(
                 title = "后台监控",
-                checked = AppState.appKeepAlive.value,
+                checked = prefs.appKeepAlive,
                 onCheckedChange = { enabled ->
-                    AppState.appKeepAlive.value = enabled
-                    prefs.appKeepAlive = enabled
+                    prefs.changeMonitoring(enabled)
                     if (enabled) {
                         if (Build.VERSION.SDK_INT >= 33 &&
                             context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
                         ) {
                             permissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                        } else {
+                            MqttForegroundService.start(context)
                         }
-                        MqttForegroundService.start(context)
                     } else {
                         MqttForegroundService.stop(context)
                     }
@@ -88,11 +88,8 @@ fun SettingsPage(
             )
             AppSwitchPreference(
                 title = "保持屏幕常亮",
-                checked = AppState.keepScreenOn.value,
-                onCheckedChange = { enabled ->
-                    AppState.keepScreenOn.value = enabled
-                    prefs.keepScreenOn = enabled
-                },
+                checked = prefs.keepScreenOn,
+                onCheckedChange = prefs::changeKeepScreenOn,
             )
         }
         AppCard(Modifier.fillMaxWidth()) {
